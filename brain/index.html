@@ -2474,13 +2474,48 @@ async function mktCall(action,fields={}){
  const r=await fetch(MKT_API,{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({action,...fields}),cache:"no-store"});
  const result=await r.json().catch(()=>({}));if(!r.ok||!result.ok)throw Error(result.error||"Operação não realizada");return result;
 }
+let mktAutoSyncLastAttempt=0,mktAutoSyncBusy=false,mktAutoSyncStatus="Aguardando primeira sincronização";
+async function mktAutoSyncContacts(force=false){
+ if(mktAutoSyncBusy||!token||document.hidden)return;
+ if(!force&&Date.now()-mktAutoSyncLastAttempt<120000)return;
+ mktAutoSyncBusy=true;mktAutoSyncLastAttempt=Date.now();
+ mktAutoSyncStatus="Conferindo novos contatos da Central, OJS e cadastros editoriais…";
+ mktUpdateSyncIndicator();
+ try{
+  const result=await mktCall("sync_central_contacts");
+  const newItems=Number(result.imported||0);
+  mktAutoSyncStatus=newItems+" novos contatos importados · "+
+   Number(result.duplicates||0)+" já existentes"+
+   (result.ojs_source_unavailable?" · OJS indisponível (tentará novamente)":"")+
+   " · nenhum aceite de marketing concedido";
+  if(result.ojs_source_unavailable)mktAutoSyncLastAttempt=Date.now()-90000;
+  const nowViewing=document.querySelector('[data-page="marketing"]:not(.hidden)');
+  if(nowViewing){
+   const refreshed=await mktCall("dashboard");
+   marketingData=refreshed;
+   // Never erase an in-progress marketing consent form during an automatic sync.
+   if(marketingView==="overview")mktRender();
+   else mktUpdateSyncIndicator();
+  }
+ }catch(e){
+  mktAutoSyncStatus="Sincronização pendente: "+String(e.message||"falha de conexão").slice(0,110);
+ }finally{mktAutoSyncBusy=false;mktUpdateSyncIndicator()}
+}
+function mktUpdateSyncIndicator(){
+ const target=$("mktAutoSyncIndicator");
+ if(target)target.textContent=mktAutoSyncStatus;
+}
 async function marketing(){
  const host=$("mktViewBody");host.replaceChildren(mktEl("div","Consultando contatos, campanhas e métricas…","mkt-panel"));
- try{marketingData=await mktCall("dashboard");mktRender();}catch(e){host.replaceChildren(mktEl("div","Falha ao carregar Marketing: "+e.message,"mkt-notice warn"));say(e.message,true)}
+ try{
+  marketingData=await mktCall("dashboard");mktRender();
+  // Background reconciliation, after first paint, without waiting for the slow OJS API.
+  mktAutoSyncContacts().catch(()=>{});
+ }catch(e){host.replaceChildren(mktEl("div","Falha ao carregar Marketing: "+e.message,"mkt-notice warn"));say(e.message,true)}
 }
 function mktRender(){
  if(!marketingData)return;const d=marketingData,metrics=[
- ["Contatos",d.counts.contacts,"Cadastrados na base"],["Autorizados",d.counts.authorized,"Consentimento comercial"],["Campanhas",d.counts.campaigns,"Planejamento e gestão"],["Oportunidades",d.counts.opportunities,"Funil comercial"],["Receita confirmada",mktMoney(d.counts.revenue),"Atribuição registrada"]
+ ["Contatos",d.counts.contacts,"Cadastrados na base"],["Pendentes",Math.max(0,d.counts.contacts-d.counts.authorized),"Aguardam autorização de marketing"],["Autorizados",d.counts.authorized,"Consentimento comercial"],["Campanhas",d.counts.campaigns,"Planejamento e gestão"],["Oportunidades",d.counts.opportunities,"Funil comercial"],["Receita confirmada",mktMoney(d.counts.revenue),"Atribuição registrada"]
  ];
  $("mktKpis").replaceChildren(...metrics.map(([label,value,sub])=>{const b=mktEl("div",undefined,"mkt-kpi");b.append(mktEl("div",label,"label"),mktEl("strong",value,"value"),mktEl("div",sub,"sub"));return b}));
  const badge=$("mktDispatchBadge");
@@ -2518,6 +2553,13 @@ const mktJournalOptions=[["","Todas"],["REMUNOM","REMUNOM"],["RSV","RSV"],["RJNM
 function mktOverview(root,d){
  const layout=mktEl("div",undefined,"mkt-layout"),left=mktEl("div"),right=mktEl("div");
  const summary=mktPanel("Visão executiva","Resultados atribuídos a campanhas desta base — não incluem notificações editoriais.");
+ const progress=mktEl("div",undefined,"mkt-notice");
+ progress.style.cssText="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px";
+ const caption=mktEl("span",mktAutoSyncStatus,"hint");caption.id="mktAutoSyncIndicator";caption.style.flex="1";
+ progress.append(caption);
+ const syncBtn=mktEl("button","Sincronizar agora","btn small");syncBtn.type="button";
+ syncBtn.addEventListener("click",()=>mktAutoSyncContacts(true));
+ progress.append(syncBtn);left.append(progress);
  const lines=[["Contatos com permissão",d.counts.authorized+" de "+d.counts.contacts],["Campanhas planejadas",d.campaigns.filter(x=>x.status==="DRAFT").length],["Mensagens entregues",d.counts.delivered],["Leituras registradas",d.counts.reads],["Respostas atribuídas",d.counts.replied],["Custo registrado",mktMoney(d.counts.spent)],["Receita confirmada",mktMoney(d.counts.revenue)]];
  for(const [label,value] of lines){const r=mktEl("div",undefined,"row");r.style.cssText="display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid #edf2f4";r.append(mktEl("span",label),mktEl("strong",value));summary.append(r)}left.append(summary);
  const campaign=mktPanel("Últimas campanhas","A criação de campanhas está disponível em modo rascunho.");
@@ -5772,6 +5814,10 @@ document.querySelector(".crm-next-tabs").addEventListener("click",e=>{const tab=
 setInterval(()=>{if(!document.hidden&&document.querySelector('[data-page="editorialwa"]:not(.hidden)')&&token)
  editorialWa().catch(()=>{});
 },30000);
+setInterval(()=>{
+ if(!document.hidden&&document.querySelector('[data-page="marketing"]:not(.hidden)')&&token)
+  mktAutoSyncContacts().catch(()=>{});
+},120000);
 
 /* Installable PWA: preserve online-only authenticated operations. */
 let brainInstallEvent=null;
