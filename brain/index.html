@@ -2494,7 +2494,9 @@ async function mktAutoSyncContacts(force=false){
    const refreshed=await mktCall("dashboard");
    marketingData=refreshed;
    // Never erase an in-progress marketing consent form during an automatic sync.
-   if(marketingView==="overview")mktRender();
+   if(marketingView==="overview"||
+     (marketingView==="audience"&&newItems>0&&!document.querySelector('#mktViewBody input:focus, #mktViewBody textarea:focus')))
+    mktRender();
    else mktUpdateSyncIndicator();
   }
  }catch(e){
@@ -2860,7 +2862,8 @@ async function mktChangeNoticePermissions(decision,form){
 }
 function mktAudience(root,d){
  const layout=mktEl("div",undefined,"mkt-layout"),left=mktEl("div"),right=mktEl("div");
- const panel=mktPanel("Base de contatos e consentimento","A inclusão de um contato não autoriza campanhas. Apenas evidências específicas de marketing permitem o opt-in.");
+ const panel=mktPanel("Base de contatos e consentimento","Novos contatos são incorporados como cadastros pendentes. Somente um aceite específico de marketing autoriza campanhas.");
+ const syncState=mktEl("p",mktAutoSyncStatus,"hint");syncState.id="mktAutoSyncIndicator";panel.append(syncState);
  const controls=mktEl("div",undefined,"row");controls.style.marginBottom="12px";controls.append(mktBtn("Importar contatos existentes da Central, OJS e cadastros manuais","sync_contacts"));
  const consentLink=mktEl("a","Autorizar marketing pelo WhatsApp ↗","mkt-action");
  consentLink.href="https://wa.me/553189474110?text=UJN%20MARKETING%20SIM";
