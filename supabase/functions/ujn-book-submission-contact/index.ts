@@ -1,6 +1,5 @@
 const api = Deno.env.get("SUPABASE_URL");
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-const intakeToken = Deno.env.get("UJN_BOOK_SUBMISSION_TOKEN");
 const encoder = new TextEncoder();
 
 function reply(status: number, ok = false) {
@@ -8,18 +7,25 @@ function reply(status: number, ok = false) {
 }
 
 async function authorized(candidate: string | null) {
-  if (!candidate || !intakeToken || candidate.length !== intakeToken.length) return false;
-  const [expected, actual] = await Promise.all(
-    [intakeToken, candidate].map(value => crypto.subtle.digest("SHA-256", encoder.encode(value))),
-  );
-  const actualBytes = new Uint8Array(actual);
-  return new Uint8Array(expected).reduce((diff, byte, index) => diff | (byte ^ actualBytes[index]), 0) === 0;
+  if (!candidate || !/^[a-f0-9]{64}$/.test(candidate)) return false;
+  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(candidate));
+  const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+  const response = await fetch(api + "/rest/v1/ujn_book_submission_intake_key?select=singleton&sha256=eq." + hash, {
+    headers: { apikey: serviceKey!, authorization: "Bearer " + serviceKey },
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!response.ok) throw new Error("Intake authorization is unavailable");
+  return (await response.json()).length === 1;
 }
 
 Deno.serve(async request => {
   if (request.method !== "POST") return reply(405);
-  if (!api || !serviceKey || !intakeToken || intakeToken.length < 32) return reply(503);
-  if (!await authorized(request.headers.get("x-ujn-book-token"))) return reply(401);
+  if (!api || !serviceKey) return reply(503);
+  try {
+    if (!await authorized(request.headers.get("x-ujn-book-token"))) return reply(401);
+  } catch {
+    return reply(503);
+  }
 
   const raw = await request.text().catch(() => "");
   if (!raw || raw.length > 4096) return reply(400);
