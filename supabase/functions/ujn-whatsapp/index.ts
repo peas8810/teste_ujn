@@ -1,0 +1,286 @@
+import {api,rpc,hash,boundedBytes,contact,incoming,flush,esc,id} from '../ujn-central/shared.ts';
+import {publicServiceShortcut,resolveService,SERVICES} from '../ujn-central/engine.mjs';
+export async function signature(body:string,header:string|null,secret:string){if(!secret||!/^sha256=[a-f0-9]{64}$/.test(header||''))return false;const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);const bytes=new Uint8Array(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(body)));let diff=0;for(let i=0;i<32;i++)diff|=bytes[i]^parseInt(header!.slice(7+i*2,9+i*2),16);return diff===0;}
+Deno.serve(async req=>{
+ const reply=(v:string,status=200)=>new Response(v,{status});const url=new URL(req.url);let cfg;
+ try{cfg=await rpc('ujn_channel_config',{p_id:id(url.searchParams.get('channel'))});}catch{return reply('Channel unavailable',503);}
+ if(!cfg)return reply('Channel unavailable',503);const secrets=cfg.secrets||{};
+ if(req.method==='GET')return secrets.verify_token&&url.searchParams.get('hub.mode')==='subscribe'&&url.searchParams.get('hub.verify_token')===secrets.verify_token?reply(url.searchParams.get('hub.challenge')||''):reply('Invalid challenge',403);
+ if(req.method!=='POST')return reply('Method not allowed',405);if(!cfg.enabled||!secrets.token||!secrets.app_secret)return reply('Channel inactive',503);
+ let raw;try{raw=new TextDecoder().decode(await boundedBytes(new Response(req.body,{headers:req.headers}),200000));}catch{return reply('Payload too large',413);}
+ if(!await signature(raw,req.headers.get('x-hub-signature-256'),secrets.app_secret))return reply('Unauthorized',401);
+ let payload;try{payload=JSON.parse(raw);}catch{return reply('Invalid JSON',400);}if(payload.object!=='whatsapp_business_account')return reply('Ignored');
+ const graph='https://graph.facebook.com/'+cfg.graph_version;
+ const send=async(phone:string,text:string,event:string)=>{
+  const delivered=(await api('/rest/v1/academy_chat_deliveries?select=sent_at&id=eq.'+esc(event)))[0];if(delivered?.sent_at)return;
+  if(!await rpc('academy_chat_delivery_claim',{p_id:event}))throw Error('BUSY');
+  try{const r=await fetch(graph+'/'+cfg.phone_number_id+'/messages',{method:'POST',headers:{authorization:'Bearer '+secrets.token,'content-type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',to:phone,type:'text',text:{body:text.slice(0,4096),preview_url:false}}),signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error('Delivery failed');await api('/rest/v1/academy_chat_deliveries?id=eq.'+esc(event),'PATCH',{sent_at:new Date().toISOString()});}catch(e){await api('/rest/v1/academy_chat_deliveries?id=eq.'+esc(event),'PATCH',{lease_until:new Date(0).toISOString()});throw e;}
+ };
+ const fallbackMenu=[
+ 'Olá! Bem-vindo(a) à *Editora UJN*!',
+ 'Escolha uma opção:',
+ '1. Revistas — artigos e acompanhamento',
+ '2. Academy — certificados e pagamentos',
+ '3. ArticleGenius — escrita e revisão',
+ '4. Submissões pelo celular — ArticleRun',
+ '5. Informações e atendimento',
+ '6. Editora — Publicação de Livro',
+ '7. PlagIA — análise de similaridade e relatórios',
+ 'Digite MENU para voltar ao início.'
+ ].join('\n');
+ const getMenu=async()=>{try{const rows=await api('/rest/v1/ujn_menu_settings?select=body&singleton=eq.true&limit=1');return rows[0]?.body||fallbackMenu;}catch{return fallbackMenu;}};
+
+ try{
+ for(const entry of payload.entry||[])for(const change of entry.changes||[]){const v=change.value||{};if(v.metadata?.phone_number_id!==cfg.phone_number_id)continue;
+ for(const s of v.statuses||[])if(s.status==='failed')await api('/rest/v1/ujn_outbox?provider_id=eq.'+esc(s.id),'PATCH',{state:'FAILED',error:'A Meta informou falha de entrega.'});
+
+ // Persist real WhatsApp marketing delivery/read/failure receipts in the marketing ledger.
+ if(Array.isArray(v.statuses)){
+  for(const receipt of v.statuses.slice(0,25)){
+   try{
+    const kind=({sent:"SENT",delivered:"DELIVERED",read:"READ",failed:"FAILED"} as Record<string,string>)[receipt.status];
+    if(!kind||typeof receipt.id!=="string"||!receipt.id.startsWith("wamid."))continue;
+    const found=await api('/rest/v1/ujn_mkt_dispatch_queue?select=id,campaign_id,contact_id,status&provider_message_id=eq.'+esc(receipt.id)+'&limit=1');
+    if(!found.length)continue;
+    const job=found[0];
+    const existing=await api('/rest/v1/ujn_mkt_campaign_events?select=id&campaign_id=eq.'+esc(job.campaign_id)+
+      '&provider_message_id=eq.'+esc(receipt.id)+'&event_type=eq.'+kind+'&limit=1');
+    if(!existing.length)await api('/rest/v1/ujn_mkt_campaign_events','POST',{
+       campaign_id:job.campaign_id,contact_id:job.contact_id,
+       provider_message_id:receipt.id,event_type:kind,cost_brl:0
+    });
+    if(kind==="FAILED"&&job.status!=="FAILED")await api('/rest/v1/ujn_mkt_dispatch_queue?id=eq.'+esc(job.id),'PATCH',{
+       status:"FAILED",last_error:"META_DELIVERY_FAILED",updated_at:new Date().toISOString()
+    });
+   }catch(e){console.error('marketing_receipt_write_failed',String(e).slice(0,90))}
+  }
+ }
+
+ // Forward signed Meta delivery/read receipts to the editorial ledger, without exposing account secrets.
+ if(Array.isArray(v.statuses)&&v.statuses.length){
+  try{
+   const bridge=await rpc('ujn_editorial_bridge_secret',{});
+   if(typeof bridge==='string'&&/^[a-f0-9]{64}$/.test(bridge)){
+    await Promise.allSettled(v.statuses.slice(0,25).filter((s:any)=>['sent','delivered','read','failed'].includes(s?.status)&&typeof s.id==='string'&&s.id.startsWith('wamid.')).map(async(s:any)=>{
+     await fetch('https://leytqsyfrmzhectatcqm.supabase.co/functions/v1/ujn-editorial-wa-receipt',{
+      method:'POST',headers:{'content-type':'application/json','x-ujn-editorial-bridge':bridge},
+      body:JSON.stringify({action:'meta_status',provider_message_id:s.id,status:s.status}),
+      redirect:'error',signal:AbortSignal.timeout(5000)
+     }).catch(()=>null);
+    }));
+   }
+  }catch{}
+ }
+
+ for(const m of v.messages||[]){if(!/^\d{8,15}$/.test(m.from)||typeof m.id!=='string'||m.id.length>140)continue;const at=Number(m.timestamp)*1000;if(!Number.isFinite(at)||Date.now()-at>23*3600000||at>Date.now()+300000)continue;
+ const event='ujnwa:'+await hash(cfg.id+':'+m.id),text=String(m.text?.body||m.button?.text||m.interactive?.button_reply?.title||'').slice(0,2500),link=text.trim().match(/^VINCULAR ([a-f0-9]{64})$/i);
+
+ // Marketing consent is separate from editorial notifications.
+ if(/^UJN MARKETING (?:SIM|PARAR)$/i.test(text.trim())){
+   const optIn=/^UJN MARKETING SIM$/i.test(text.trim());
+   let stored=false;
+   try{
+     const result=await rpc('ujn_mkt_record_meta_consent',{
+       p_phone:m.from,p_message_id:m.id,p_action:optIn?'OPT_IN':'OPT_OUT',
+       p_channel:'whatsapp_meta_signed'
+     });
+     stored=result?.ok===true;
+   }catch(e){console.error('mkt_inbound_consent_failure',String(e).slice(0,90))}
+   await send(m.from,stored?(optIn?
+     'Sua autorização para receber informações e campanhas da Editora UJN por WhatsApp foi registrada. Este aceite é opcional e independente das notificações editoriais. Para cancelar somente o marketing, envie UJN MARKETING PARAR.':
+     'Seu número foi retirado das campanhas e divulgações comerciais da Editora UJN. As notificações editoriais permanecem conforme sua autorização.'):
+     'Não conseguimos registrar sua preferência agora. Tente novamente ou fale com nosso atendimento.',event);
+   continue;
+ }
+ if(/^(?:PARAR|CANCELAR AVISOS|SAIR DAS NOTIFICAÇÕES)$/i.test(text.trim())){
+   // The general PARAR command also removes the contact from marketing.
+   try{await rpc('ujn_mkt_record_meta_consent',{
+     p_phone:m.from,p_message_id:m.id,p_action:'OPT_OUT',p_channel:'whatsapp_meta_signed'
+   });}catch(e){console.error('mkt_general_stop_failure',String(e).slice(0,90))}
+   let successfullyUnsubscribed=false;
+   try{
+     const bridge=await rpc('ujn_editorial_bridge_secret',{});
+     if(typeof bridge!=='string'||!/^[a-f0-9]{64}$/.test(bridge))throw Error('BRIDGE_UNAVAILABLE');
+     const optout=await fetch('https://leytqsyfrmzhectatcqm.supabase.co/functions/v1/ujn-editorial-wa-optout',{
+       method:'POST',headers:{'content-type':'application/json','x-ujn-editorial-bridge':bridge},
+       body:JSON.stringify({action:'unsubscribe_phone',phone:'+'+m.from}),redirect:'error',signal:AbortSignal.timeout(7500)
+     });
+     const data=await optout.json();
+     successfullyUnsubscribed=optout.ok&&data.ok===true;
+   }catch{}
+   await send(m.from,successfullyUnsubscribed?
+     'As notificações editoriais e as divulgações de marketing por WhatsApp da Editora UJN foram canceladas para seu número. Os comunicados por e-mail do OJS permanecem ativos.':
+     'Não foi possível confirmar o cancelamento das notificações agora. Solicite o cancelamento à equipe editorial.',event);
+   continue;
+ }
+
+ const activate=text.trim().match(/^UJN CONFIRMAR ([a-f0-9]{32})$/i);
+ if(activate){
+   let confirmed=false;
+   try{
+     const bridge=await rpc('ujn_editorial_bridge_secret',{});
+     if(typeof bridge==='string'&&/^[a-f0-9]{64}$/.test(bridge)){
+       const proof=await fetch('https://leytqsyfrmzhectatcqm.supabase.co/functions/v1/ujn-editorial-phone-verify',{
+         method:'POST',headers:{'content-type':'application/json','x-ujn-editorial-bridge':bridge},
+         body:JSON.stringify({action:'confirm_activation_phone',code:activate[1].toLowerCase(),phone:'+'+m.from,meta_message_id:m.id}),
+         redirect:'error',signal:AbortSignal.timeout(8500)
+       });
+       const result=await proof.json().catch(()=>({}));
+       confirmed=proof.ok&&result.ok===true;
+     }
+   }catch{}
+   await send(m.from,confirmed?
+     'Seu número foi confirmado no Brain UJN. As notificações editoriais começarão somente após a conferência do vínculo com seu manuscrito no OJS.':
+     'Não foi possível confirmar este código. Confira o número informado no formulário e tente novamente enquanto o código estiver válido.',event);
+   continue;
+ }
+ if(link){const uid=await rpc('academy_chat_link_redeem',{p_hash:await hash(link[1].toLowerCase()),p_phone:m.from});if(uid)await contact(uid,m.from);await send(m.from,uid?'Conta Academy vinculada por 30 dias. Digite *2* para acessar seus pedidos ou *MENU* para ver todos os serviços.':'Código inválido ou expirado. Gere outro no Portal do Aluno: https://www.protocolo.me/academy/portal/#academy-chat',event);continue;}
+ const bound=(await api('/rest/v1/academy_chat_links?select=user_id&phone=eq.'+m.from+'&expires_at=gt.'+esc(new Date().toISOString())))[0];
+ if(/^desconectar$/i.test(text.trim())){if(bound)await api('/rest/v1/academy_chat_links?user_id=eq.'+bound.user_id,'DELETE');await send(m.from,'Conta desconectada. Seus pedidos continuam no site.',event);continue;}
+ if(bound){const a=await api('/auth/v1/admin/users/'+bound.user_id);if(!a?.id||a.deleted_at||(a.banned_until&&Date.parse(a.banned_until)>Date.now()))throw Error('Invalid account');}
+ const cid=await contact(bound?.user_id||null,m.from),c=(await api('/rest/v1/ujn_contacts?select=current_service&id=eq.'+cid))[0];let service=c.current_service;
+ const t=text.trim();
+ // WhatsApp Inteligente 2.0: 10% shadow pilot on real conversations.
+ // NO WhatsApp transmission, no state changes, and no bridge between personal datasets.
+ // Operational commands and the existing bot remain authoritative.
+ if((service==="revistas"||service==="suporte")&&t.length>=2&&
+    !/^(?:VINCULAR|UJN CONFIRMAR|UJN MARKETING|PARAR|CANCELAR AVISOS|SAIR DAS NOTIFICAÇÕES)/i.test(t)&&
+    /^[a-f0-9]{64}$/.test(event.slice(6))&&parseInt(event.slice(-2),16)<26){
+  const observe=(async()=>{
+   try{
+    const bridge=await rpc('ujn_editorial_bridge_secret',{});
+    if(typeof bridge!=="string"||!/^[a-f0-9]{64}$/.test(bridge))return;
+    const result=await fetch('https://jufnkfyvqgkrxsbctqqk.supabase.co/functions/v1/ujn-wa-intelligence-shadow-v2',{
+     method:'POST',headers:{'content-type':'application/json','x-ujn-editorial-bridge':bridge},
+     body:JSON.stringify({action:'shadow',event_key:event,text:t,service}),
+     redirect:'error',signal:AbortSignal.timeout(18000)
+    });
+    if(!result.ok)console.error("wa_v2_shadow_http",result.status);
+   }catch(e){console.error("wa_v2_shadow_failed",String(e).slice(0,80))}
+  })();
+  try{EdgeRuntime.waitUntil(observe)}catch{/* no effect on actual bot */}
+ }
+
+ // Brain UJN: a caixa original é a fonte única para mensagens e disparos.
+ // Preservar todo comando operacional acima; não tocar nas conversas HUMAN.
+ // Fluxo original restaurado: escolhas 1–4 e navegação pertencem aos serviços tradicionais.
+ // A IA de consulta contextual atende SOMENTE o serviço 5 após o menu.
+ const menuChoice=/^[1-7]$/.test(t);
+ const navigation=/^(?:menu|inicio|início|trocar serviço|trocar servico|voltar ao menu|voltar|oi|ola|olá|bom dia|boa tarde|boa noite|teste|revistas|academy|articlegenius|article genius|submissão de artigos|informações e atendimento)$/i.test(t);
+ const editorialRoute=service==="suporte" && !menuChoice && !navigation;
+ if(editorialRoute){
+   // Respeitar qualquer atendimento humano já assumido pelo operador.
+   const activeHuman=await api('/rest/v1/ujn_conversations?select=id&contact_id=eq.'+cid+'&state=eq.HUMAN&limit=1');
+   if(activeHuman.length){
+     const humanService=(await api('/rest/v1/ujn_conversations?select=service_id&id=eq.'+activeHuman[0].id+'&limit=1'))[0]?.service_id||"suporte";
+     const keep=await rpc('ujn_ingest',{p_contact:cid,p_service:humanService,p_event:event,p_text:t,p_channel:cfg.id});
+     continue;
+   }
+   const canonicalService="suporte";
+   try{
+     const result=await rpc('ujn_ingest',{p_contact:cid,p_service:"suporte",p_event:event,p_text:t,p_channel:cfg.id});
+     const thread=result.conversation;
+     await api('/rest/v1/ujn_contacts?id=eq.'+cid,'PATCH',{current_service:canonicalService});
+     if(result.duplicate)continue;
+     if(thread.state!=="BOT")continue;
+     let answer="",handoff=false,source="ujn_ai_agent",audit:any={intent:"unknown",confidence:"low",decision:"unavailable",verification:"not_verified",tools_used:[],checked_at:null};
+     try{
+       const bridge=await rpc('ujn_editorial_bridge_secret',{});
+       if(typeof bridge!=="string"||!/^[a-f0-9]{64}$/.test(bridge))throw Error("EDITORIAL_BRIDGE_MISSING");
+       const response=await fetch('https://leytqsyfrmzhectatcqm.supabase.co/functions/v1/ujn-wa-ai-agent-v1',{
+         method:'POST',headers:{'content-type':'application/json','x-ujn-editorial-bridge':bridge},
+         body:JSON.stringify({action:'dry_run',phone:'+'+m.from,body:t==="1"?"Desejo atendimento sobre revistas científicas.":t}),
+         redirect:'error',signal:AbortSignal.timeout(26000)
+       });
+       const data=await response.json().catch(()=>({}));
+       if(!response.ok||data.ok!==true||typeof data.answer!=="string"||!data.answer.trim())throw Error("EDITORIAL_AI_NOT_READY");
+       answer=data.answer.trim().slice(0,2800);
+       handoff=data.escalate===true;
+       source=String(data.evidence?.source||"ujn_ai_agent").slice(0,70);
+       audit={intent:String(data.intent||"unknown").slice(0,60),confidence:String(data.confidence||"low").slice(0,20),
+         decision:String(data.evidence?.decision||"not_recorded").slice(0,100),
+         verification:String(data.evidence?.verification||"not_verified").slice(0,30),
+         tools_used:Array.isArray(data.evidence?.tools_used)?data.evidence.tools_used.slice(0,12).map((x:any)=>String(x).slice(0,45)):[],
+         checked_at:data.evidence?.checked_at||null,
+         journal_code:data.journal_code||null,submission_id:data.submission_id||null,
+         escalated:data.escalate===true};
+
+       // Links de pagamento não são permitidos, nem por falha do modelo.
+       if(/(?:https?:\/\/|www\.)[^\s]*(?:pagamento|checkout|mercadopago|mpago|pix|boleto)/i.test(answer)){
+         answer="Para sua segurança, não enviamos links de pagamento neste atendimento. Informe a revista e o número do artigo para orientação da equipe.";handoff=true;audit.decision="blocked_payment_url";
+       }
+     }catch(e){
+       console.error("editorial_ai_generation_error",String(e).slice(0,100));
+       answer="Recebemos sua mensagem. Nossa equipe editorial verificará a solicitação e retornará pelo atendimento.";handoff=true;source="ai_unavailable";
+     }
+     // Somente links institucionais autorizados: nunca direcionar a pagamentos.
+     const safeHosts=new Set(["articlerun.org","www.articlerun.org","remunom.ojsbr.com","rsv.ojsbr.com","jrnm.ojsbr.com","rjnm.ojsbr.com","jirrs.org.uk","nexussr.org.uk","publisherujn.com","www.publisherujn.com","doi.org","www.doi.org"]);
+     let suspicious=false;
+     for(const u of answer.match(/https?:\/\/[^\s)<>]+/gi)||[]){
+       try{if(!safeHosts.has(new URL(u).hostname.toLowerCase()))suspicious=true}
+       catch{suspicious=true}
+     }
+     if(suspicious){answer="Recebi sua mensagem. Para evitar links não verificados, encaminhei a solicitação à equipe editorial.";handoff=true;source="unverified_url_blocked";audit.decision="blocked_unapproved_url";}
+     const saved=await rpc('ujn_bot_reply',{
+       p_id:thread.id,p_event:event,p_revision:thread.revision,p_text:answer,
+       p_payload:{text:answer,choices:[],links:[],source:"brain_ujn_editorial_ai",evidence:source,audit:{...audit,escalated:handoff}},
+       p_state:thread.bot_state||{},p_handoff:handoff
+     });
+     if(handoff){
+       await api('/rest/v1/ujn_ai_draft_queue','POST',{
+         channel:"whatsapp",source_system:"ujn_whatsapp",
+         source_external_id:event,intent:"editorial_handoff",
+         suggested_reply:answer,knowledge_ids:[],state:"NEEDS_REVIEW"
+       }).catch(e=>console.error("ai_draft_queue_error",String(e).slice(0,75)));
+     }
+     if(!saved.paused)await flush(thread.id);
+   }catch(e){
+     console.error("canonical_editorial_ingest_failed",String(e).slice(0,100));
+     // Sem segundo canal de envio: evita respostas duplicadas fora da caixa principal.
+     throw e;
+   }
+   continue;
+ }
+
+ if(/^(?:menu|inicio|início|trocar serviço|trocar servico|voltar ao menu|voltar|oi|ola|olá|bom dia|boa tarde|boa noite|teste)$/i.test(t)){
+   await api('/rest/v1/ujn_contacts?id=eq.'+cid,'PATCH',{current_service:null});
+   await send(m.from,await getMenu(),event);continue;
+ }
+ // Numeric sector navigation stays active even when a previous sector was selected.
+ // Preserve numeric answers while a guided intake form is in progress.
+ const numericChoice=/^[1-7]$/.test(t);
+ let inForm=false;
+ if(service&&numericChoice){
+   const active=await api('/rest/v1/ujn_conversations?select=bot_state,state&contact_id=eq.'+cid+'&service_id=eq.'+esc(service)+'&state=neq.CLOSED&order=created_at.desc&limit=1');
+   const step=active[0]?.bot_state?.step;
+   inForm=active[0]?.state==='BOT'&&(Number.isInteger(step)||step==='confirm');
+ }
+ // Academy has its own numeric choice lists (for example, selecting a request).
+ // Do not confuse those selections with global service navigation.
+ if(numericChoice&&service==='academy'&&bound?.user_id){
+   const sessions=await api('/rest/v1/academy_chat_sessions?select=state&user_id=eq.'+bound.user_id+'&limit=1');
+   const a=sessions[0]?.state||{};
+   if(a.step!==null&&a.step!==undefined)inForm=true;
+   if(Array.isArray(a.list)&&a.list.length>0)inForm=true;
+ }
+ const serviceShortcut=!inForm&&publicServiceShortcut(t);
+ if(serviceShortcut){
+   await api('/rest/v1/ujn_contacts?id=eq.'+cid,'PATCH',{current_service:null});
+   await send(m.from,serviceShortcut,event);
+   continue;
+ }
+ const selected=!inForm?resolveService(t):null;
+ if(selected){
+   service=selected;
+   await api('/rest/v1/ujn_contacts?id=eq.'+cid,'PATCH',{current_service:service});
+ }
+ if(!service){await send(m.from,await getMenu(),event);continue;}
+ let file;const media=m.document||m.image;if(media?.id){if(!/^\d+$/.test(media.id))throw Error('Invalid media');file={name:media.filename||'foto.jpg',bytes:async()=>{const r=await fetch(graph+'/'+media.id,{headers:{authorization:'Bearer '+secrets.token},signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error('Reenvie o arquivo.');const d=await r.json(),location=new URL(d.url);if(location.protocol!=='https:'||!(location.hostname.endsWith('.fbsbx.com')||location.hostname==='lookaside.facebook.com')||Number(d.file_size)>10485760)throw Error('Arquivo inválido ou maior que 10 MB.');return boundedBytes(await fetch(location,{headers:{authorization:'Bearer '+secrets.token},redirect:'error',signal:AbortSignal.timeout(20000)}));}};}
+ if(!file&&!text){await send(m.from,'Envie texto, PDF, DOCX, JPG ou PNG de até 10 MB. Áudios ainda não são transcritos.',event);continue;}
+ const directText=selected==='revistas'?'REVISTAS':selected==='academy'?'Iniciar':selected?'Informações':text;
+ const result=await incoming(cid,service,event,directText,bound?.user_id||null,cfg.id,file);await flush(result.conversation);
+ }
+ }
+ return reply('OK');
+ }catch{return reply('Retry later',503);}
+});

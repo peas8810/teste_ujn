@@ -852,6 +852,16 @@ body > .maildesk-jump-nav .btn:hover{background:#dff4f1;border-color:#66b9b0}
   </div>
   <div id="crmNextReports" class="hidden"></div>
   <div id="crmNextRecords" class="hidden">
+<details id="plagiaContacts" class="crm-manual-panel" style="margin-bottom:12px" hidden>
+ <summary>Contatos do cadastro PlagIA</summary>
+ <p class="hint">E-mail confirmado e WhatsApp informado para acompanhamento do cadastro.</p>
+ <p class="hint" id="plagiaContactsStatus" role="status"></p>
+ <div class="crm-next-tablewrap" id="plagiaContactsResults"></div>
+ <div class="actions" id="plagiaContactsPaging" hidden>
+  <button class="btn small" type="button" id="plagiaContactsPrev">Anterior</button>
+  <button class="btn small" type="button" id="plagiaContactsNext">Próxima</button>
+ </div>
+</details>
 <details id="bookSubmissionContacts" class="crm-manual-panel" style="margin-bottom:12px" hidden>
  <summary><strong>Propostas de livros · Editora UJN</strong></summary>
  <form id="bookSubmissionSearch" class="actions">
@@ -1286,6 +1296,7 @@ async function logout(){
  brainClearStoredSession();
  token=null;role=null;
  resetBookSubmissionContacts();
+ resetPlagiaContacts();
  // Revocation is best effort, but local state is always cleared immediately.
  if(priorAccessToken)fetch(BASE+"/auth/v1/logout",{method:"POST",cache:"no-store",
    credentials:"omit",headers:{"apikey":PUB,"authorization":"Bearer "+priorAccessToken}
@@ -1800,7 +1811,44 @@ function crmNextSwitchTab(tab){
  $("crmNextRecords").classList.toggle("hidden",tab!=="records");
  $("crmNextLegacyReports").classList.add("hidden");
  $("bookSubmissionContacts").hidden=!role?.superuser;
+ $("plagiaContacts").hidden=!role?.superuser;
  if(tab==="report"&&crmNextData)crmRender(crmNextData);
+}
+let plagiaContactsRevision=0,plagiaContactsOffset=0;
+function resetPlagiaContacts(){
+ plagiaContactsRevision++;
+ plagiaContactsOffset=0;
+ $("plagiaContacts").open=false;
+ $("plagiaContacts").hidden=true;
+ $("plagiaContactsPaging").hidden=true;
+ $("plagiaContactsResults").replaceChildren();
+ $("plagiaContactsStatus").textContent="";
+}
+async function loadPlagiaContacts(offset=0){
+ if(!role?.superuser)return;
+ const revision=++plagiaContactsRevision;
+ const root=$("plagiaContactsResults"),status=$("plagiaContactsStatus");
+ root.replaceChildren();
+ $("plagiaContactsPaging").hidden=true;
+ status.textContent="Consultando contatos…";
+ try{
+  const access=await brainEnsureAccess();
+  const result=await fetch("https://leytqsyfrmzhectatcqm.supabase.co/functions/v1/ujn-plagia-contacts-admin?offset="+offset,{
+   headers:{"x-ujn-public-key":PUB,authorization:"Bearer "+access},cache:"no-store",signal:AbortSignal.timeout(18000)
+  });
+  if(!result.ok)throw Error("Falha na consulta.");
+  const data=await result.json();
+  if(revision!==plagiaContactsRevision||!role?.superuser)return;
+  plagiaContactsOffset=offset;
+  status.textContent=data.contacts.length?"":"Nenhum contato sincronizado nesta página.";
+  if(data.contacts.length)makeEditorialTable(root,["E-mail","WhatsApp informado","Atualizado em"],
+   data.contacts.map(item=>[item.email,item.phone_e164,stamp(item.updated_at)]));
+  $("plagiaContactsPaging").hidden=!offset&&!data.has_more;
+  $("plagiaContactsPrev").disabled=offset===0;
+  $("plagiaContactsNext").disabled=!data.has_more;
+ }catch{
+  if(revision===plagiaContactsRevision)status.textContent="Não foi possível consultar os contatos. Tente novamente.";
+ }
 }
 let bookSubmissionRequest=0;
 function resetBookSubmissionContacts(){
@@ -5974,6 +6022,9 @@ $("crmExport").addEventListener("click",crmCsv);
 $("crmSaveSla").addEventListener("click",crmSaveSla);
 $("crmSaveContact").addEventListener("click",crmSaveContact);
 $("crmNextRefresh").addEventListener("click",editorialWa);
+$("plagiaContacts").addEventListener("toggle",event=>{if(event.target.open)loadPlagiaContacts()});
+$("plagiaContactsPrev").onclick=()=>loadPlagiaContacts(Math.max(0,plagiaContactsOffset-50));
+$("plagiaContactsNext").onclick=()=>loadPlagiaContacts(plagiaContactsOffset+50);
 $("bookSubmissionContacts").addEventListener("toggle",event=>{
  if(event.target.open)loadBookSubmissionContacts();
 });
