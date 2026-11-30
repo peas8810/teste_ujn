@@ -1,15 +1,7 @@
-export const SERVICES={revistas:'Acompanhamento das revistas',academy:'Academy',escrita:'ArticleGenius',articlerun:'Submissão de artigos',suporte:'Informações e atendimento'};
+export const SERVICES={revistas:'Acompanhamento das revistas',academy:'Academy',escrita:'ArticleGenius',articlerun:'Submissão de artigos',suporte:'Informações e atendimento',editora:'Editora',plagia:'PlagIA'};
 export function normalize(s){return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();}
-export function resolveService(text){const t=normalize(text);return Object.entries(SERVICES).find(([k,v])=>t===k||t===normalize(v))?.[0]||({'1':'revistas','2':'academy','3':'escrita','4':'articlerun','5':'suporte'}[t]);}
+export function resolveService(text){const t=normalize(text);return Object.entries(SERVICES).find(([k,v])=>t===k||t===normalize(v))?.[0]||({'1':'revistas','2':'academy','3':'escrita','4':'articlerun','5':'suporte','6':'editora','7':'plagia'}[t]);}
 export const serviceMenu=()=>Object.values(SERVICES);
-export function publicServiceShortcut(text){
- const command=normalize(text);
- const support='\n\nPara falar com a equipe da UJN, digite *5* e depois *FALAR COM UMA PESSOA*. Para ver todos os serviços, digite *MENU*.';
- if(command==='6')return '*Editora UJN — Publicação de Livro*\n\nConheça o catálogo e os planos: https://publisherujn.com/editora/\nEnvie sua proposta de livro ou e-book: https://publisherujn.com/editora/publicar/'+support;
- if(command==='7')return '*PlagIA — Análise de similaridade*\n\nAcesse sua conta para analisar um documento e consultar seus relatórios: https://www.protocolo.me/plagio'+support;
- return null;
-}
-
 export function validQuestions(raw){if(!Array.isArray(raw)||raw.length>12)throw Error('Use até 12 perguntas.');const keys=new Set();for(const q of raw){if(!/^[a-z][a-z0-9_]{0,30}$/.test(q.key)||keys.has(q.key)||typeof q.label!=='string'||q.label.trim().length<3||q.label.length>250)throw Error('Pergunta inválida ou identificador repetido.');keys.add(q.key);}return raw;}
 export async function serviceTurn(c,input,dep){
  const text=String(input.text||''),t=normalize(text),state=structuredClone(c.bot_state||{}),flow=c.flow_snapshot;
@@ -119,6 +111,12 @@ export async function serviceTurn(c,input,dep){
  }
  if(c.service_id==='suporte'&&['informacoes','informacao','duvidas','ajuda','opcoes','iniciar atendimento'].includes(t)){
   return response("*5. INFORMAÇÕES E ATENDIMENTO — EDITORA UJN*\n\nDescreva sua dúvida com suas próprias palavras. Nosso assistente consulta informações editoriais, as cinco revistas e orientações presentes no histórico de atendimento para responder com mais precisão.\n\nSe o assunto for um artigo, informe a revista e o número da submissão. Informações individuais são fornecidas somente após verificação do vínculo com o autor.\n\nPara falar diretamente com a equipe, digite *FALAR COM UMA PESSOA*.\n\nDigite *MENU* para voltar às cinco opções.",['MENU','Falar com uma pessoa']);
+ }
+ if(c.service_id==='editora'){
+  return response('*Editora UJN — Publicação de Livro*\n\nConheça os serviços editoriais, consulte os planos ou envie sua proposta de livro ou e-book. Para tratar de uma proposta com a equipe, digite *FALAR COM UMA PESSOA*.',['Falar com uma pessoa'],false,[{label:'Catálogo e planos',url:'https://publisherujn.com/editora/'},{label:'Enviar proposta de livro',url:'https://publisherujn.com/editora/publicar/'}]);
+ }
+ if(c.service_id==='plagia'){
+  return response('*PlagIA — Análise de similaridade*\n\nAcesse sua conta para analisar um documento ou consultar seus relatórios. Para atendimento, digite *FALAR COM UMA PESSOA*.',['Falar com uma pessoa'],false,[{label:'Abrir o PlagIA',url:'https://www.protocolo.me/plagio/'}]);
  }
  if(c.service_id==='academy'){
   if(!input.userId){

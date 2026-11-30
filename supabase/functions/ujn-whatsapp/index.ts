@@ -1,5 +1,5 @@
 import {api,rpc,hash,boundedBytes,contact,incoming,flush,esc,id} from '../ujn-central/shared.ts';
-import {publicServiceShortcut,resolveService,SERVICES} from '../ujn-central/engine.mjs';
+import {resolveService} from '../ujn-central/engine.mjs';
 export async function signature(body:string,header:string|null,secret:string){if(!secret||!/^sha256=[a-f0-9]{64}$/.test(header||''))return false;const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);const bytes=new Uint8Array(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(body)));let diff=0;for(let i=0;i<32;i++)diff|=bytes[i]^parseInt(header!.slice(7+i*2,9+i*2),16);return diff===0;}
 Deno.serve(async req=>{
  const reply=(v:string,status=200)=>new Response(v,{status});const url=new URL(req.url);let cfg;
@@ -166,7 +166,7 @@ Deno.serve(async req=>{
  // Fluxo original restaurado: escolhas 1–4 e navegação pertencem aos serviços tradicionais.
  // A IA de consulta contextual atende SOMENTE o serviço 5 após o menu.
  const menuChoice=/^[1-7]$/.test(t);
- const navigation=/^(?:menu|inicio|início|trocar serviço|trocar servico|voltar ao menu|voltar|oi|ola|olá|bom dia|boa tarde|boa noite|teste|revistas|academy|articlegenius|article genius|submissão de artigos|informações e atendimento)$/i.test(t);
+ const navigation=/^(?:menu|inicio|início|trocar serviço|trocar servico|voltar ao menu|voltar|oi|ola|olá|bom dia|boa tarde|boa noite|teste|revistas|academy|articlegenius|article genius|submissão de artigos|informações e atendimento|editora|plagia)$/i.test(t);
  const editorialRoute=service==="suporte" && !menuChoice && !navigation;
  if(editorialRoute){
    // Respeitar qualquer atendimento humano já assumido pelo operador.
@@ -263,12 +263,6 @@ Deno.serve(async req=>{
    if(a.step!==null&&a.step!==undefined)inForm=true;
    if(Array.isArray(a.list)&&a.list.length>0)inForm=true;
  }
- const serviceShortcut=!inForm&&publicServiceShortcut(t);
- if(serviceShortcut){
-   await api('/rest/v1/ujn_contacts?id=eq.'+cid,'PATCH',{current_service:null});
-   await send(m.from,serviceShortcut,event);
-   continue;
- }
  const selected=!inForm?resolveService(t):null;
  if(selected){
    service=selected;
@@ -277,7 +271,7 @@ Deno.serve(async req=>{
  if(!service){await send(m.from,await getMenu(),event);continue;}
  let file;const media=m.document||m.image;if(media?.id){if(!/^\d+$/.test(media.id))throw Error('Invalid media');file={name:media.filename||'foto.jpg',bytes:async()=>{const r=await fetch(graph+'/'+media.id,{headers:{authorization:'Bearer '+secrets.token},signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error('Reenvie o arquivo.');const d=await r.json(),location=new URL(d.url);if(location.protocol!=='https:'||!(location.hostname.endsWith('.fbsbx.com')||location.hostname==='lookaside.facebook.com')||Number(d.file_size)>10485760)throw Error('Arquivo inválido ou maior que 10 MB.');return boundedBytes(await fetch(location,{headers:{authorization:'Bearer '+secrets.token},redirect:'error',signal:AbortSignal.timeout(20000)}));}};}
  if(!file&&!text){await send(m.from,'Envie texto, PDF, DOCX, JPG ou PNG de até 10 MB. Áudios ainda não são transcritos.',event);continue;}
- const directText=selected==='revistas'?'REVISTAS':selected==='academy'?'Iniciar':selected?'Informações':text;
+ const directText=selected==='revistas'?'REVISTAS':selected==='academy'?'Iniciar':selected==='editora'||selected==='plagia'?text:selected?'Informações':text;
  const result=await incoming(cid,service,event,directText,bound?.user_id||null,cfg.id,file);await flush(result.conversation);
  }
  }
