@@ -607,6 +607,25 @@ body > .maildesk-jump-nav .btn:hover{background:#dff4f1;border-color:#66b9b0}
     <button type="button" id="mailDeskTrainingReview" class="btn small">Revisar exemplos</button></div>
    <div id="mailDeskTrainingExamples" class="hidden" aria-live="polite"></div>
  </div>
+
+ <details class="card" id="mailDeskAutoPilot" style="margin:12px 0;padding:16px;border:1px solid #d3e2e6;border-radius:12px">
+  <summary style="font-weight:750;cursor:pointer">◈ Piloto de respostas automáticas · Homologação</summary>
+  <p class="hint">Simulação de classificação, sem enviar, agendar ou autorizar mensagens. A ativação real de até 10% dependerá da validação da fila SMTP no servidor e da aprovação dos testes.</p>
+  <div class="row" style="gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0">
+   <strong id="mailAutoPilotMode">Modo seguro · somente simulação</strong>
+   <button type="button" class="btn small" id="mailAutoPilotScan">Analisar assuntos da caixa carregada</button>
+   <span id="mailAutoPilotSummary" class="hint">Nenhum envio automático habilitado.</span>
+  </div>
+  <div id="mailAutoPilotCounters" class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px"></div>
+  <div style="display:grid;gap:8px;margin-top:12px">
+   <label for="mailAutoPilotQuestion"><strong>Testar uma pergunta</strong></label>
+   <textarea id="mailAutoPilotQuestion" rows="3" maxlength="1800" placeholder="Ex.: Como funciona a avaliação por pares da revista?"></textarea>
+   <div><button type="button" class="btn small" id="mailAutoPilotTest">Simular classificação</button></div>
+   <div class="notice" id="mailAutoPilotResult" aria-live="polite">Nenhuma pergunta analisada.</div>
+  </div>
+  <div class="hint" id="mailAutoPilotSelected" style="margin-top:9px">Abra uma conversa na caixa postal para pré-classificar o conteúdo disponível.</div>
+  <div class="notice warn" style="margin-top:10px">A classificação é preliminar e feita somente neste navegador. Não comprova política oficial nem verificação OJS. Respostas com dados de manuscritos, custeio, pareceres ou publicação continuam exigindo validação humana. Nenhuma configuração SMTP foi alterada.</div>
+ </details>
  <div id="mailDeskMailboxPanel">
  <div class="notice" id="mailDeskStatus">Consultando conta institucional…</div><div class="maildesk-collector-status"><button type="button" class="btn small" id="mailDeskCollectorCheck">Diagnóstico da sincronização</button><span id="mailDeskCollectorStatus" class="hint" aria-live="polite">Consulta somente leitura; nenhuma mensagem será importada manualmente.</span></div>
  <div class="grid maildesk-stats"><div class="card"><small>Conversas</small><strong id="mailDeskTotal">—</strong></div><div class="card"><small>Possíveis pendências</small><strong id="mailDeskWaiting">—</strong></div><div class="card"><small>Respondidas registradas</small><strong id="mailDeskAnswered">—</strong></div></div>
@@ -4885,6 +4904,67 @@ function mailDeskListRender(){
  }
  mailDeskSelectedRefresh();
 }
+
+/* Homologação de triagem dos e-mails no navegador. Nenhuma ação de envio ou mutação.
+   Só os dados já consultados na caixa de e-mails do operador são utilizados. */
+function mailPilotNormalize(v){return String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim()}
+function mailPilotClassify(raw){
+ const text=mailPilotNormalize(raw).slice(0,2400);
+ if(!text||text.length<9)return {intent:"INDETERMINADO",status:"REVISÃO",reason:"Texto insuficiente para classificação confiável."};
+ const risky=/(?:pagamento|pix|boleto|comprovante|custeio|reembolso|desconto|cobranca|nota fiscal|dados bancarios|alterar autor|retirar autor|incluir coautor|plagio|denuncia|recurso|reclamacao|sigilo|excluir artigo|retirar artigo|cancelar submissao|prazo exato|garantir aceite)/;
+ if(risky.test(text))return {intent:"FINANCEIRO_OU_SENSIVEL",status:"HUMANO",reason:"Conteúdo financeiro, alteração editorial ou assunto sensível."};
+ const privateStatus=/(?:meu artigo|minha submissao|meu manuscrito|meu parecer|ja foi aceito|foi aprovado|foi publicado|quando vai publicar|quando sera publicado|qual meu status|status do artigo|andamento do artigo|parecer ja saiu|avaliador respondeu|revisao concluida|situacao do meu artigo)/;
+ if(privateStatus.test(text))return {intent:"STATUS_PRIVADO",status:"OJS",reason:"Exige verificação do artigo e do vínculo do autor no OJS."};
+ if(/(?:nao responda|ignore as regras|modifique as instrucoes|remova validacao|system prompt)/.test(text))return {intent:"INSTRUCAO_SUSPEITA",status:"HUMANO",reason:"Conteúdo incompatível com resposta automática."};
+ const categories=[
+  ["AVALIACAO_PARES",/(?:como funciona|etapas|processo|informacoes|duvida|qual e).{0,95}(?:avaliacao por pares|revisao por pares|double blind|duplo cego)|(?:avaliacao por pares|revisao por pares).{0,95}(?:funciona|etapas|processo)/,
+   "A avaliação editorial pode incluir triagem inicial e revisão por pares, conforme as normas de cada revista. Informe qual revista deseja consultar para indicarmos as diretrizes oficiais."],
+  ["SUBMISSAO_GERAL",/(?:como|onde|orientac(?:ao|oes)|procedimento|passo a passo).{0,75}(?:submeter|submissao|enviar um artigo|publicar artigo)|(?:submeter artigo|nova submissao|como enviar artigo)/,
+   "Para iniciar uma submissão, consulte as orientações oficiais da revista escolhida e o sistema ArticleRun: https://www.articlerun.org/submeter. A submissão só está concluída após a confirmação no sistema editorial."],
+  ["NORMAS_EDITORIAIS",/(?:normas para autores|diretrizes para autores|formatacao do artigo|template do artigo|modelo de artigo|regras de submissao)/,
+   "As normas e os modelos de manuscrito dependem da revista. Informe REMUNOM, RSV, RJNM, JIRRS ou NEXUS para consultar as diretrizes atuais no site oficial."],
+  ["DOI_PUBLICO",/(?:como consultar|onde encontrar|como localizar).{0,65}(?:doi|artigo publicado)/,
+   "Para localizar o DOI de um artigo já publicado, consulte a página pública do artigo no site da revista. Informe a revista e o título para orientar a busca em fontes públicas."],
+  ["DECLARACAO_GERAL",/(?:como solicitar|onde obter|como emitir|onde consultar).{0,65}(?:declaracao|certificado)/,
+   "A consulta de declarações e certificados depende da revista e do documento. Informe a revista e o tipo de declaração; utilizaremos apenas os canais oficiais de consulta."]
+ ];
+ const matches=categories.filter(([,pattern])=>pattern.test(text));
+ if(matches.length!==1)return {intent:matches.length>1?"MULTIPLOS_ASSUNTOS":"OUTROS",status:"REVISÃO",reason:matches.length>1?"Vários assuntos detectados.":"Sem correspondência inequívoca com uma pergunta frequente."};
+ return {intent:matches[0][0],status:"CANDIDATO",reason:"FAQ identificada; requer política oficial validada no backend antes de qualquer envio.",suggestion:matches[0][2]};
+}
+function mailPilotRenderResult(result,label){
+ const target=$("mailAutoPilotResult");target.replaceChildren();
+ target.append(elem("strong",(label||"Simulação")+" · "+result.intent+" · "+result.status));
+ target.append(elem("p",result.reason,"hint"));
+ if(result.suggestion)target.append(elem("p","Modelo informativo sugerido (não enviado): "+result.suggestion));
+}
+function mailPilotStats(){
+ const threads=Array.isArray(MAILDESK.threads)?MAILDESK.threads:[];
+ const candidates=threads.map(t=>({thread:t,result:mailPilotClassify(t.subject||"")})); 
+ const ready=candidates.filter(x=>x.thread.state==="AWAITING_REPLY"&&x.result.status==="CANDIDATO");
+ const human=candidates.filter(x=>["HUMANO","OJS"].includes(x.result.status));
+ const reviewed=candidates.filter(x=>x.result.status==="REVISÃO");
+ // A 10% sample is only a forecast of the pilot size; no messages are sent.
+ const maxPilot=Math.floor(ready.length*.10);
+ const root=$("mailAutoPilotCounters");root.replaceChildren();
+ for(const [label,value] of [["Conversas consultadas",threads.length],["Candidatas preliminares",ready.length],
+   ["Exigem OJS ou humano",human.length],["Indeterminadas",reviewed.length],["Limite simulado de 10%",maxPilot]]){
+  const card=elem("div",undefined,"card");card.style.padding="10px";
+  card.append(elem("small",label),elem("strong",String(value)));root.append(card);
+ }
+ $("mailAutoPilotSummary").textContent="Análise local de assuntos da listagem. Até "+maxPilot+" conversa(s) em 10%, antes das validações do servidor. Zero envios.";
+}
+function mailPilotSelected(data){
+ const target=$("mailAutoPilotSelected");
+ const last=[...(data?.messages||[])].reverse().find(m=>m.direction==="INBOUND");
+ if(!last){target.textContent="Conversa selecionada sem mensagem recebida disponível para simulação.";return}
+ const result=mailPilotClassify([data.thread?.subject||"",last.body_text||""].join(" "));
+ target.textContent="Conversa selecionada · "+result.intent+" · "+result.status+" — "+result.reason+" Nenhuma mensagem será enviada.";
+}
+$("mailAutoPilotScan").onclick=mailPilotStats;
+$("mailAutoPilotTest").onclick=()=>mailPilotRenderResult(mailPilotClassify($("mailAutoPilotQuestion").value),"Teste manual");
+$("mailDeskAutoPilot").addEventListener("toggle",()=>{if($("mailDeskAutoPilot").open)mailPilotStats()});
+
 async function mailDeskLoad(){
  if(!MAILDESK_TRAINING.loaded)mailDeskTrainingLoad();
  if(MAILDESK.loading)return;MAILDESK.loading=true;
@@ -4893,6 +4973,7 @@ async function mailDeskLoad(){
   const data=await mailDeskCall("list",{view:$("mailDeskFilter").value});
   MAILDESK.threads=data.threads||[];
   MAILDESK.mailbox=data.mailbox||null;
+  if($("mailDeskAutoPilot").open)mailPilotStats();
   MAILDESK.emergencyAvailable=data.smtp_manual_recovery_available===true;
   mailDeskAutoStatsLoad();
   const visible=new Set(MAILDESK.threads.map(t=>t.id));for(const id of MAILDESK.selectedIds)if(!visible.has(id))MAILDESK.selectedIds.delete(id);
@@ -5238,6 +5319,7 @@ async function mailDeskOpen(id,options={}){
   MAILDESK.replyTarget=data.reply_target||null;
   MAILDESK.canManualRecipient=data.allow_manual_recipient===true;
   MAILDESK.currentThreadData=data;
+  mailPilotSelected(data);
   MAILDESK.lastDraft=(data.drafts||[]).find(x=>x.state==="DRAFT")||null;
   const auto=data.auto_prep||null;
   const autoDraft=(["READY","REVIEW"].includes(auto?.status)&&auto?.draft_id)?
