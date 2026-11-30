@@ -842,6 +842,15 @@ body > .maildesk-jump-nav .btn:hover{background:#dff4f1;border-color:#66b9b0}
   </div>
   <div id="crmNextReports" class="hidden"></div>
   <div id="crmNextRecords" class="hidden">
+<details id="bookSubmissionContacts" class="crm-manual-panel" style="margin-bottom:12px" hidden>
+ <summary><strong>Propostas de livros · Editora UJN</strong></summary>
+ <form id="bookSubmissionSearch" class="actions">
+  <label>Protocolo ou WhatsApp <input id="bookSubmissionQuery" maxlength="36" placeholder="+55 (31) 99999-9999"></label>
+  <button class="btn" type="submit">Consultar</button>
+ </form>
+ <p class="hint" id="bookSubmissionStatus" role="status"></p>
+ <div class="crm-next-tablewrap" id="bookSubmissionResults"></div>
+</details>
 <div class="crm-manual-panel" style="margin-bottom:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
  <div style="flex:1;min-width:240px"><strong>Exportação completa de cadastros</strong><p class="hint" style="margin:5px 0 0">Inclui todos os registros de contatos e vínculos carregados, independentemente da pesquisa e paginação. Exportação local, sem disparos.</p></div>
  <button class="btn" type="button" id="crmExportAllCsv">Exportar todos · CSV</button>
@@ -1265,6 +1274,7 @@ async function logout(){
  const priorAccessToken=token;
  brainClearStoredSession();
  token=null;role=null;
+ resetBookSubmissionContacts();
  // Revocation is best effort, but local state is always cleared immediately.
  if(priorAccessToken)fetch(BASE+"/auth/v1/logout",{method:"POST",cache:"no-store",
    credentials:"omit",headers:{"apikey":PUB,"authorization":"Bearer "+priorAccessToken}
@@ -1778,7 +1788,50 @@ function crmNextSwitchTab(tab){
  $("crmNextReports").classList.toggle("hidden",tab!=="report");
  $("crmNextRecords").classList.toggle("hidden",tab!=="records");
  $("crmNextLegacyReports").classList.add("hidden");
+ $("bookSubmissionContacts").hidden=!role?.superuser;
  if(tab==="report"&&crmNextData)crmRender(crmNextData);
+}
+let bookSubmissionRequest=0;
+function resetBookSubmissionContacts(){
+ bookSubmissionRequest++;
+ $("bookSubmissionContacts").open=false;
+ $("bookSubmissionContacts").hidden=true;
+ $("bookSubmissionSearch").reset();
+ $("bookSubmissionResults").replaceChildren();
+ $("bookSubmissionStatus").textContent="";
+}
+async function loadBookSubmissionContacts(){
+ if(!role?.superuser)return;
+ const request=++bookSubmissionRequest, root=$("bookSubmissionResults"), status=$("bookSubmissionStatus");
+ const query=$("bookSubmissionQuery").value.trim();
+ const params=new URLSearchParams({select:"protocol,received_at,author_name,book_title,whatsapp",order:"received_at.desc,protocol.desc",limit:"100"});
+ root.replaceChildren();
+ if(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(query)){
+  params.set("protocol","eq."+query);
+ }else if(query){
+  const digits=query.replace(/\D/g,"");
+  const number=query.startsWith("+")||digits.length>=12?digits:"55"+digits;
+  if(!/^[+0-9() .-]+$/.test(query)||!/^[1-9][0-9]{7,14}$/.test(number)){
+   status.textContent="Informe o protocolo completo ou o WhatsApp com DDD ou código do país.";
+   return;
+  }
+  params.set("whatsapp","eq.+"+number);
+ }
+ status.textContent="Consultando propostas…";
+ try{
+  await brainEnsureAccess();
+  const response=await fetch(BASE+"/rest/v1/ujn_book_submission_contacts?"+params,{
+   cache:"no-store",headers:{apikey:PUB,authorization:"Bearer "+token}
+  });
+  if(!response.ok)throw Error("Falha na consulta.");
+  const rows=await response.json();
+  if(request!==bookSubmissionRequest||!role?.superuser)return;
+  status.textContent=rows.length===100?"Exibindo até 100 propostas recentes. Use o protocolo ou WhatsApp para localizar outras.":"";
+  makeEditorialTable(root,["Protocolo","Recebido em","Autor(a)","Título","WhatsApp"],
+   rows.map(item=>[item.protocol,stamp(item.received_at),item.author_name,item.book_title,item.whatsapp]));
+ }catch{
+  if(request===bookSubmissionRequest)status.textContent="Não foi possível consultar as propostas. Tente novamente.";
+ }
 }
 let crmNextIndexedData=null,crmNextIndexedContacts=[];
 function crmNextContacts(d){
@@ -5866,6 +5919,12 @@ $("crmExport").addEventListener("click",crmCsv);
 $("crmSaveSla").addEventListener("click",crmSaveSla);
 $("crmSaveContact").addEventListener("click",crmSaveContact);
 $("crmNextRefresh").addEventListener("click",editorialWa);
+$("bookSubmissionContacts").addEventListener("toggle",event=>{
+ if(event.target.open)loadBookSubmissionContacts();
+});
+$("bookSubmissionSearch").addEventListener("submit",event=>{
+ event.preventDefault();loadBookSubmissionContacts();
+});
 let crmNextSearchDelay=null;
 $("crmNextSearch").addEventListener("input",()=>{clearTimeout(crmNextSearchDelay);crmNextSearchDelay=setTimeout(()=>{
  if(crmNextData)crmNextDrawContacts(crmNextContacts(crmNextData));
