@@ -4911,7 +4911,7 @@ function mailPilotNormalize(v){return String(v||"").normalize("NFD").replace(/[\
 function mailPilotClassify(raw){
  const text=mailPilotNormalize(raw).slice(0,2400);
  if(!text||text.length<9)return {intent:"INDETERMINADO",status:"REVISÃO",reason:"Texto insuficiente para classificação confiável."};
- const risky=/(?:pagamento|pix|boleto|comprovante|custeio|reembolso|desconto|cobranca|nota fiscal|dados bancarios|alterar autor|retirar autor|incluir coautor|plagio|denuncia|recurso|reclamacao|sigilo|excluir artigo|retirar artigo|cancelar submissao|prazo exato|garantir aceite)/;
+ const risky=/(?:pagamento|pix|boleto|comprovante|custeio|reembolso|desconto|cobranca|nota fiscal|dados bancarios|alterar autor|retirar autor|incluir coautor|alteracao de coautor|alteracao de autor|mudar autoria|troca de autores|plagio|denuncia|recurso|reclamacao|sigilo|excluir artigo|retirar artigo|cancelar submissao|prazo exato|prazo de publicacao|data de publicacao|garantir aceite)/;
  if(risky.test(text))return {intent:"FINANCEIRO_OU_SENSIVEL",status:"HUMANO",reason:"Conteúdo financeiro, alteração editorial ou assunto sensível."};
  const privateStatus=/(?:meu artigo|minha submissao|meu manuscrito|meu parecer|ja foi aceito|foi aprovado|foi publicado|quando vai publicar|quando sera publicado|qual meu status|status do artigo|andamento do artigo|parecer ja saiu|avaliador respondeu|revisao concluida|situacao do meu artigo)/;
  if(privateStatus.test(text))return {intent:"STATUS_PRIVADO",status:"OJS",reason:"Exige verificação do artigo e do vínculo do autor no OJS."};
