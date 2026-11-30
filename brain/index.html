@@ -783,7 +783,17 @@ body > .maildesk-jump-nav .btn:hover{background:#dff4f1;border-color:#66b9b0}
  </section>
 </section>
 <section data-page="contacts" class="screen hidden"><div class="eyebrow">PESSOAS E VÍNCULOS</div><div class="head"><div><h1>Contatos</h1><p class="lead">Perfis reais com vínculos explicitamente verificados; telefone isolado não prova autoria.</p></div><button class="btn" id="refreshContacts">Atualizar contatos</button></div><div class="notice">Números telefônicos são mascarados. A associação ao usuário Academy é exibida somente quando o vínculo está registrado no sistema.</div><div class="contactbox"><div class="card"><label>Filtrar contato, ID ou serviço</label><input id="contactQuery" placeholder="Buscar referência ou serviço"/><div id="contactList"></div></div><div class="card" id="contactDetails"><h3>Selecione um contato</h3></div></div></section>
-<section data-page="academy" class="screen hidden"><div class="eyebrow">ECOSSISTEMA</div><div class="head"><div><h1>Atendimento Academy</h1><p class="lead">Certificados, solicitações, documentos, pagamentos e homologação.</p></div><button class="btn" id="academyRefresh">Consultar indicadores</button></div><div id="academyMetrics" class="grid"></div><div class="notice warn">Este painel não aprova documentos, cria cobranças ou emite certificados. A operação comercial só pode ser habilitada após o ciclo de homologação.</div><div class="linklist card"><a target="_blank" rel="noopener" href="https://www.protocolo.me/academy/">Abrir portal Academy</a></div></section>
+<section data-page="academy" class="screen hidden"><div class="eyebrow">ECOSSISTEMA</div><div class="head"><div><h1>Atendimento Academy</h1><p class="lead">Certificados, solicitações, documentos, pagamentos e homologação.</p></div><button class="btn" id="academyRefresh">Atualizar painel</button></div><div id="academyMetrics" class="grid"></div>
+<div id="academyRegistrationCard" class="card" hidden>
+ <h2>Contatos do cadastro Academy</h2>
+ <p class="lead">WhatsApp informado pelo estudante e situação do pedido mais recente.</p>
+ <p id="academyRegistrationStatus" class="hint" role="status"></p>
+ <div id="academyRegistrationRows" class="metrics-table"></div>
+ <div id="academyRegistrationPaging" style="margin-top:12px" hidden>
+  <button type="button" class="btn small" id="academyRegistrationPrev">Anterior</button>
+  <button type="button" class="btn small" id="academyRegistrationNext">Próxima</button>
+ </div>
+</div><div class="notice warn">Este painel não aprova documentos, cria cobranças ou emite certificados. A operação comercial só pode ser habilitada após o ciclo de homologação.</div><div class="linklist card"><a target="_blank" rel="noopener" href="https://www.protocolo.me/academy/">Abrir portal Academy</a></div></section>
 <section data-page="journals" class="screen hidden"><div class="eyebrow">ECOSSISTEMA</div><h1>Revistas científicas</h1><p class="lead">Consultas OJS das cinco revistas, sem exposição de dados editoriais privados.</p><div class="card linklist" id="journalLinks"></div><div class="notice">A consulta por nome no WhatsApp é limitada aos artigos publicados. Manuscritos em avaliação exigem comprovação de autoria.</div><a class="btn" target="_blank" rel="noopener" href="https://peas8810.github.io/teste_ujn/acompanhamento/">Abrir acompanhamento autenticado</a></section>
 <section data-page="submit" class="screen hidden"><div class="eyebrow">ECOSSISTEMA</div><h1>Submissões — ArticleRun</h1><p class="lead">O envio oficial de manuscritos, autoria e arquivos ocorre no ArticleRun, não nesta Central.</p><div class="card"><a class="btn primary" target="_blank" rel="noopener" href="https://www.articlerun.org/submeter">Abrir submissão oficial ArticleRun</a></div></section>
 <section data-page="genius" class="screen hidden"><div class="eyebrow">ECOSSISTEMA</div><h1>ArticleGenius</h1><div class="card"><a class="btn primary" target="_blank" rel="noopener" href="https://www.articlegenius.org/">https://www.articlegenius.org/</a></div></section>
@@ -1272,6 +1282,7 @@ async function brainRestoreSession(){
 }
 async function logout(){
  const priorAccessToken=token;
+ clearAcademyRegistration();
  brainClearStoredSession();
  token=null;role=null;
  resetBookSubmissionContacts();
@@ -2511,7 +2522,51 @@ async function inboxSuggest(){
 async function operate(operation,text="",target=null){if(!current)return;const extra=operation==="transfer"?"Informe setor: revistas, academy, escrita, articlerun ou suporte":null;if(extra){target=prompt(extra);if(!target)return;if(!["revistas","academy","escrita","articlerun","suporte"].includes(target))return say("Setor inválido",true)}if(["reply","close","transfer","resume"].includes(operation)&&!confirm(operation==="reply"?"Enviar esta mensagem real ao contato?":"Confirmar ação "+operation+" nesta conversa real?"))return;try{await call({action:"operator",id:current.id,event_id:crypto.randomUUID(),operation,revision:current.revision,text,target});const id=current.id;await inbox();await detail(id);say("Ação registrada. Verifique o histórico e o estado de entrega.")}catch(e){say(e.message,true)}}
 async function contactLoad(){try{const d=await call({action:"operator_contacts"});contacts=d.contacts||[];renderContacts()}catch(e){say(e.message,true)}}
 function renderContacts(){const root=$("contactList"),q=$("contactQuery").value.toLowerCase();root.replaceChildren();const found=contacts.filter(c=>(c.contact_id+" "+(c.phone||"")+" "+(c.masked_phone||"")+" "+c.services.join(" ")).toLowerCase().includes(q));if(!found.length)root.append(elem("p","Nenhum contato disponível.","hint"));for(const c of found){const b=elem("button",undefined,"contactrow");b.append(elem("strong",formatContactPhone(c.phone)),elem("div",c.services.map(s=>serviceNames[s]||s).join(" · "),"hint"));b.onclick=()=>{const box=$("contactDetails");box.replaceChildren();box.append(elem("h3","Contato "+formatContactPhone(c.phone)),elem("p",c.identity_verified?"Vínculo de conta Academy registrado.":"Vínculo Academy não registrado; identidade não comprovada."));box.append(elem("p","Casos associados: "+c.cases.length));for(const item of c.cases){const row=elem("button",(serviceNames[item.service_id]||item.service_id)+" · "+item.state+" · "+stamp(item.updated_at),"contactrow");row.onclick=()=>{show("inbox");detail(item.id)};box.append(row)}};root.append(b)}}
-async function academy(){const root=$("academyMetrics");root.replaceChildren();try{const d=await call({action:"academy_audit"}),v=d.metrics||{};for(const [label,key] of [["Solicitações","requests"],["Documentos","documents"],["Aprovações","approvals"],["Pagamentos","payments"],["Certificados","certificates"],["Notificações","notifications"]])root.append(stat(label,v[key]??0));const ready=await call({action:"provider_health"});root.append(stat("Liberação comercial",ready.providers?.commercial_ready?"Aprovada":"Bloqueada"))}catch(e){say(e.message,true)}}
+let academyRegistrationRevision=0,academyRegistrationOffset=0;
+const academyRegistrationPageSize=50;
+function clearAcademyRegistration(){
+ academyRegistrationRevision++;
+ academyRegistrationOffset=0;
+ $("academyRegistrationCard").hidden=true;
+ $("academyRegistrationRows").replaceChildren();
+ $("academyRegistrationStatus").textContent="";
+ $("academyRegistrationPaging").hidden=true;
+}
+async function loadAcademyRegistration(offset=0){
+ const revision=++academyRegistrationRevision;
+ const root=$("academyRegistrationRows"),status=$("academyRegistrationStatus");
+ const allowed=role?.superuser||role?.allowed?.includes("academy");
+ $("academyRegistrationCard").hidden=!allowed;
+ $("academyRegistrationPaging").hidden=true;
+ root.replaceChildren();
+ status.textContent="";
+ if(!allowed)return;
+ status.textContent="Carregando contatos…";
+ try{
+  const access=await brainEnsureAccess();
+  const response=await fetch(BASE+"/rest/v1/rpc/ujn_academy_registration_contacts",{
+   method:"POST",cache:"no-store",headers:{apikey:PUB,authorization:"Bearer "+access,"content-type":"application/json"},
+   body:JSON.stringify({p_offset:offset}),signal:AbortSignal.timeout(12000)
+  });
+  if(!response.ok)throw Error("Não foi possível carregar os contatos. Tente atualizar.");
+  const rows=await response.json();
+  if(revision!==academyRegistrationRevision||!token)return;
+  academyRegistrationOffset=offset;
+  status.textContent=rows.length?"":"Nenhum contato cadastrado.";
+  if(rows.length)makeEditorialTable(root,["Estudante","WhatsApp informado","Último protocolo","Situação"],rows.slice(0,academyRegistrationPageSize).map(row=>[
+   row.full_name,row.whatsapp_phone,row.request_id||"—",row.request_status?.replaceAll("_"," ")||"Sem pedido"
+  ]));
+  const hasNext=rows.length>academyRegistrationPageSize;
+  $("academyRegistrationPaging").hidden=!offset&&!hasNext;
+  $("academyRegistrationPrev").disabled=offset===0;
+  $("academyRegistrationNext").disabled=!hasNext;
+ }catch(error){
+  if(revision===academyRegistrationRevision&&token)status.textContent=error.message;
+ }
+}
+$("academyRegistrationPrev").onclick=()=>loadAcademyRegistration(Math.max(0,academyRegistrationOffset-academyRegistrationPageSize));
+$("academyRegistrationNext").onclick=()=>loadAcademyRegistration(academyRegistrationOffset+academyRegistrationPageSize);
+async function academy(){void loadAcademyRegistration();const root=$("academyMetrics");root.replaceChildren();try{const d=await call({action:"academy_audit"}),v=d.metrics||{};for(const [label,key] of [["Solicitações","requests"],["Documentos","documents"],["Aprovações","approvals"],["Pagamentos","payments"],["Certificados","certificates"],["Notificações","notifications"]])root.append(stat(label,v[key]??0));const ready=await call({action:"provider_health"});root.append(stat("Liberação comercial",ready.providers?.commercial_ready?"Aprovada":"Bloqueada"))}catch(e){say(e.message,true)}}
 function renderJournals(){const x=$("journalLinks");x.replaceChildren();for(const [name,url] of Object.entries(journals)){const a=elem("a",name+" — Site e normas");a.href=url;a.target="_blank";a.rel="noopener noreferrer";x.append(a)}}
 async function notifications(){const x=$("notificationsStatus");x.textContent="Consultando filas...";try{const d=await call({action:"operations_health"}),h=d.health||{};x.replaceChildren();const fields=[["WhatsApp",h.whatsapp_outbox,"state"],["Notificações Academy",h.academy_notifications,"status"],["E-mail",h.academy_email,"status"],["Conversas",h.conversations,"state"]];for(const [heading,items,key] of fields){x.append(elem("h3",heading));x.append(elem("p",Array.isArray(items)&&items.length?items.map(v=>[v.channel,v.service,v[key],v.count].filter(x=>x!==undefined).join(" · ")).join("\n"):"Nenhuma entrega registrada.","notice"))}x.append(elem("p","Consulta de registros, não uma garantia de entrega ao destinatário.","hint"))}catch(e){x.textContent=e.message}}
 
