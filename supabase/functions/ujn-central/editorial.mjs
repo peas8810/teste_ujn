@@ -33,6 +33,7 @@ export function editorialQuestion(text, pendingStatus = false) {
     || (pendingStatus ? t.match(/^([1-9]\d{0,8})$/)?.[1] : undefined);
   const existing = /\b(?:meu|minha|este|esta|esse|essa)\s+(?:artigo|manuscrito|submissao)\b/.test(t);
   let intent;
+  if (!journal && /\b(?:academy|plag\s?ia|livros?|e-?books?)\b/.test(t)) return { intent, journal, id, existing };
   if (/\b(?:falar com (?:uma pessoa|a equipe|um atendente)|atendimento humano|quero um atendente)\b/.test(t)) intent = 'human';
   else if (/\b(?:nota fiscal|reembolso|cobranca indevida|comprovante|paguei|(?:meu|minha) (?:pagamento|cobranca)|retirar (?:o |meu )?artigo|cancelar (?:a |minha )?submissao|(?:alterar|incluir|trocar|adicionar) (?:um |os )?(?:autor|autores)|versao corrigida)\b/.test(t)) intent = 'sensitive';
   else if (/\b(?:quanto custa|qual (?:e )?o valor|taxas?|custeio|apc|preco)\b/.test(t) && !id && !existing) intent = 'fees';

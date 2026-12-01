@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {editorialQuestion} from '../supabase/functions/ujn-central/editorial.mjs';
 import {serviceTurn} from '../supabase/functions/ujn-central/engine.mjs';
 
 function turn(text, state = {}, dependencies = {}) {
@@ -113,4 +114,11 @@ test('private status endpoint authenticates the bridge and scopes lookups to ver
     globalThis.fetch = originalFetch;
     globalThis.Deno = originalDeno;
   }
+});
+
+test('editorial routing leaves other services to the existing support flow', () => {
+  for (const question of ['Quanto custa publicar meu livro?', 'Andamento do meu pedido do Academy', 'Como emitir o certificado do PlagIA?']) {
+    assert.equal(editorialQuestion(question).intent, undefined);
+  }
+  assert.equal(editorialQuestion('Qual é o custeio na REMUNOM?').intent, 'fees');
 });
