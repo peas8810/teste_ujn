@@ -564,7 +564,7 @@ body > .maildesk-jump-nav .btn:hover{background:#dff4f1;border-color:#66b9b0}
 </style></head><body><a class="skip" href="#maincontent">Pular para conteúdo</a><div id="overlay"></div><div class="shell">
 <aside class="sidebar" id="sidebar"><div class="brand"><svg width="38" height="38" viewBox="0 0 40 40" fill="none" aria-hidden="true"><path d="M10 30L20 10L32 28L10 30" stroke="#53bbbc" stroke-width="2.5"/><circle cx="10" cy="30" r="4" fill="#fff"/><circle cx="20" cy="10" r="4" fill="#fff"/><circle cx="32" cy="28" r="4" fill="#fff"/></svg>brain <small>UJN</small></div><div class="tagline">RELACIONAMENTO QUE CONECTA</div>
 <div class="navtitle">OPERAÇÃO</div><nav class="nav"><button data-screen="overview">▦　Visão geral</button><button data-screen="inbox">▤　Caixa de entrada</button><button data-screen="emails">✉　E-mails · IA e envios</button><button data-screen="contacts">♙　Contatos e vínculos</button></nav>
-<div class="navtitle">ECOSSISTEMA</div><nav class="nav"><button data-screen="academy">♧　Atendimento Academy</button><button data-screen="journals">▥　Revistas</button><button data-screen="submit">▤　Submissões · ArticleRun</button><button data-screen="genius">✧　ArticleGenius</button></nav>
+<div class="navtitle">ECOSSISTEMA</div><nav class="nav"><button data-screen="academy">♧　Atendimento Academy</button><button data-screen="editora">▤　Atendimento Editora</button><button data-screen="plagia">⌕　Atendimento PlagIA</button><button data-screen="journals">▥　Revistas</button><button data-screen="submit">▤　Submissões · ArticleRun</button><button data-screen="genius">✧　ArticleGenius</button></nav>
 <div class="navtitle">GESTÃO</div><nav class="nav"><button data-screen="editorialwa">☏　WhatsApp · Central</button><button data-screen="marketing">▥　WhatsApp · Marketing</button><button data-screen="ai">◈　Strategic Brain</button><button data-screen="notifications">♧　Notificações</button><button data-screen="settings">☷　Configurações</button></nav>
 <div class="sidebar-footer">Integração autenticada com Academy.<br/>Nenhuma mensagem é enviada automaticamente ao abrir o painel.</div></aside>
 <div class="main"><header class="topbar"><div class="row"><button class="btn small mobilebar" id="toggleNav" aria-label="Abrir menu">☰</button><span class="breadcrumb">Central UJN　›　<span id="crumb">Acesso</span></span></div><div class="topright"><div class="notify-shell" id="notifyShell" hidden>
@@ -793,7 +793,7 @@ body > .maildesk-jump-nav .btn:hover{background:#dff4f1;border-color:#66b9b0}
   <button type="button" class="btn small" id="academyRegistrationPrev">Anterior</button>
   <button type="button" class="btn small" id="academyRegistrationNext">Próxima</button>
  </div>
-</div><div class="notice warn">Este painel não aprova documentos, cria cobranças ou emite certificados. A operação comercial só pode ser habilitada após o ciclo de homologação.</div><div class="linklist card"><a target="_blank" rel="noopener" href="https://www.protocolo.me/academy/">Abrir portal Academy</a></div></section>
+</div><div class="notice warn">Este painel não aprova documentos, cria cobranças ou emite certificados. A operação comercial só pode ser habilitada após o ciclo de homologação.</div><div class="linklist card"><a target="_blank" rel="noopener" href="https://www.protocolo.me/academy/">Abrir portal Academy</a><button type="button" class="btn" id="academyWhatsAppInbox">Abrir atendimento Academy no WhatsApp</button></div></section>
 <section data-page="journals" class="screen hidden"><div class="eyebrow">ECOSSISTEMA</div><h1>Revistas científicas</h1><p class="lead">Consultas OJS das cinco revistas, sem exposição de dados editoriais privados.</p><div class="card linklist" id="journalLinks"></div><div class="notice">A consulta por nome no WhatsApp é limitada aos artigos publicados. Manuscritos em avaliação exigem comprovação de autoria.</div><a class="btn" target="_blank" rel="noopener" href="https://peas8810.github.io/teste_ujn/acompanhamento/">Abrir acompanhamento autenticado</a></section>
 <section data-page="submit" class="screen hidden"><div class="eyebrow">ECOSSISTEMA</div><h1>Submissões — ArticleRun</h1><p class="lead">O envio oficial de manuscritos, autoria e arquivos ocorre no ArticleRun, não nesta Central.</p><div class="card"><a class="btn primary" target="_blank" rel="noopener" href="https://www.articlerun.org/submeter">Abrir submissão oficial ArticleRun</a></div></section>
 <section data-page="genius" class="screen hidden"><div class="eyebrow">ECOSSISTEMA</div><h1>ArticleGenius</h1><div class="card"><a class="btn primary" target="_blank" rel="noopener" href="https://www.articlegenius.org/">https://www.articlegenius.org/</a></div></section>
@@ -801,7 +801,7 @@ body > .maildesk-jump-nav .btn:hover{background:#dff4f1;border-color:#66b9b0}
 <section data-page="editorialwa" class="screen hidden">
 <div class="crm-next-shell">
   <header class="crm-next-header">
-    <div><div class="crm-next-eyebrow">CENTRAL UJN · WHATSAPP BUSINESS</div><h1>Mensagens e atendimento</h1><p>Atendimento das revistas, Editora, Academy e PlagIA pelo WhatsApp.</p></div>
+    <div><div class="crm-next-eyebrow">CENTRAL UJN · WHATSAPP BUSINESS</div><h1 id="crmNextHeading">Mensagens e atendimento</h1><p id="crmNextDescription">Atendimento das revistas, Editora, Academy e PlagIA pelo WhatsApp.</p></div>
     <div class="crm-next-header-actions"><span class="crm-next-live"><i></i> OJS conectado</span><span id="crmNextLastSync" style="font-size:11px;color:#657b8b">Sincronização pendente</span><button class="btn" id="crmNextRefresh">↻ Atualizar</button></div>
   </header>
 
@@ -1153,7 +1153,7 @@ body > .maildesk-jump-nav .btn:hover{background:#dff4f1;border-color:#66b9b0}
 "use strict";
 const BASE="https://jufnkfyvqgkrxsbctqqk.supabase.co",PUB="sb_publishable_Gw7GOqQKaGan1a-RnvHDhw_ePj9JLYY",API=BASE+"/functions/v1/ujn-central";
 const $=id=>document.getElementById(id);let token=null,role=null,serviceNames={},cases=[],contacts=[],current=null,menuVersion=null;
-const names={overview:"Visão geral",inbox:"Caixa de entrada",emails:"E-mails · IA e envios",contacts:"Contatos e vínculos",academy:"Atendimento Academy",journals:"Revistas",submit:"Submissões",genius:"ArticleGenius",notifications:"Notificações",editorialwa:"WhatsApp OJS",marketing:"WhatsApp · Marketing",ai:"Strategic Brain",settings:"Configurações"};
+const names={overview:"Visão geral",inbox:"Caixa de entrada",emails:"E-mails · IA e envios",contacts:"Contatos e vínculos",academy:"Atendimento Academy",editora:"Atendimento Editora",plagia:"Atendimento PlagIA",journals:"Revistas",submit:"Submissões",genius:"ArticleGenius",notifications:"Notificações",editorialwa:"WhatsApp · Central",marketing:"WhatsApp · Marketing",ai:"Strategic Brain",settings:"Configurações"};
 const journals={REMUNOM:"https://remunom.ojsbr.com/multidisciplinar",JIRRS:"https://jirrs.org.uk/jirrs",NEXUS:"https://nexussr.org.uk/nexussr",RSV:"https://rsv.ojsbr.com/rsv",RJNM:"https://jrnm.ojsbr.com/juridica"};
 const say=(s,error=false)=>{const n=$("notice");n.textContent=s;n.className=error?"notice error":"notice";if(!s)n.classList.add("hidden")};
 const elem=(tag,content,cls)=>{const x=document.createElement(tag);if(content!==undefined)x.textContent=String(content);if(cls)x.className=cls;return x};
@@ -1335,7 +1335,10 @@ async function brainKeepSessionAlive(){
 setInterval(brainKeepSessionAlive,60000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)brainKeepSessionAlive()});
 
-function show(page){if(!token)return;for(const x of document.querySelectorAll("[data-page]"))x.classList.toggle("hidden",x.dataset.page!==page);for(const x of document.querySelectorAll(".nav button"))x.classList.toggle("active",x.dataset.screen===page);for(const x of document.querySelectorAll("[data-mobile-screen]")){x.classList.toggle("active",x.dataset.mobileScreen===page);x.setAttribute("aria-current",x.dataset.mobileScreen===page?"page":"false")};$("crumb").textContent=names[page];$("sidebar").classList.remove("open");$("overlay").classList.remove("show");say("");if(page==="overview")overview();if(page==="inbox")inbox();if(page==="emails")mailDeskLoad();if(page==="contacts")contactLoad();if(page==="academy")academy();if(page==="journals")renderJournals();if(page==="notifications")notifications();if(page==="marketing")marketing();if(page==="editorialwa")editorialWa();if(page==="ai")strategicBrainLoad()}
+function show(page){if(!token)return;
+ const service=page==="editora"||page==="plagia"?page:"";
+ const screen=service?"editorialwa":page;
+ for(const x of document.querySelectorAll("[data-page]"))x.classList.toggle("hidden",x.dataset.page!==screen);for(const x of document.querySelectorAll(".nav button"))x.classList.toggle("active",x.dataset.screen===page);for(const x of document.querySelectorAll("[data-mobile-screen]")){x.classList.toggle("active",x.dataset.mobileScreen===page);x.setAttribute("aria-current",x.dataset.mobileScreen===page?"page":"false")};$("crumb").textContent=names[page];$("sidebar").classList.remove("open");$("overlay").classList.remove("show");say("");if(page==="overview")overview();if(page==="inbox")inbox();if(page==="emails")mailDeskLoad();if(page==="contacts")contactLoad();if(page==="academy")academy();if(page==="journals")renderJournals();if(page==="notifications")notifications();if(page==="marketing")marketing();if(screen==="editorialwa")openWhatsAppInbox(service);if(page==="ai")strategicBrainLoad()}
 
 const WA_OJS_API=BASE+"/functions/v1/ujn-editorial-dashboard";let editorialCache=null;
 function makeEditorialTable(root,heads,rows){
@@ -2271,6 +2274,23 @@ $("waTrainingOpen").addEventListener("click",()=>{show("ai");setTimeout(()=>{con
 $("waV2LoadReviews").addEventListener("click",waV2ReviewList);
 
 let editorialWaInFlight=null;
+function openWhatsAppInbox(service){
+ const scope=service==="editora"||service==="academy"||service==="plagia"?service:"";
+ const copy={
+  editora:["Atendimento Editora","Acompanhe as conversas e os protocolos de propostas de livros e e-books."],
+  academy:["Atendimento Academy","Acompanhe as conversas e os protocolos dos estudantes."],
+  plagia:["Atendimento PlagIA","Acompanhe os contatos e as conversas sobre análises e relatórios."],
+ };
+ const [title,description]=copy[scope]||["Mensagens e atendimento","Atendimento das revistas, Editora, Academy e PlagIA pelo WhatsApp."];
+ $("crmNextHeading").textContent=title;
+ $("crmNextDescription").textContent=description;
+ $("crmNextSource").value=scope;
+ $("crmNextSearch").value="";
+ $("crmNextStatus").value="";
+ crmNextSwitchTab("inbox");
+ if(crmNextData)crmNextRender(crmNextData);
+ editorialWa();
+}
 async function editorialWa(){
  // Reuse a single in-flight request; prevents 30-second polling from overlapping a save or manual refresh.
  if(editorialWaInFlight)return editorialWaInFlight;
@@ -6143,6 +6163,7 @@ $("crmNextAudit").addEventListener("click",e=>{
 function crmNextOpenCare(){
  if(!crmNextSelectedPhone)return;crmNextSwitchTab("records");editorialOpenService("+"+crmNextSelectedPhone,$("crmNextSource").value);
 }
+$("academyWhatsAppInbox").onclick=()=>{show("editorialwa");openWhatsAppInbox("academy");};
 $("crmNextOpenCare").addEventListener("click",crmNextOpenCare);
 $("crmNextStartCare").addEventListener("click",crmNextOpenCare);
 $("crmNextProfile").addEventListener("click",e=>{if(e.target.closest("button[data-crmnextcare]"))crmNextOpenCare()});
