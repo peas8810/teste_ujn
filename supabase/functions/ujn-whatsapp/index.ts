@@ -220,7 +220,14 @@ Deno.serve(async req=>{
      if(result.duplicate)continue;
      if(thread.state!=="BOT")continue;
      let answer="",handoff=false,source="ujn_ai_agent",audit:any={intent:"unknown",confidence:"low",decision:"unavailable",verification:"not_verified",tools_used:[],checked_at:null};
-     try{
+     const humanRequested=/^falar com (?:a equipe|uma pessoa)$/i.test(t);
+     if(humanRequested){
+       answer="Sua conversa entrou na fila da equipe. Você pode continuar enviando informações por aqui.";
+       handoff=true;
+       source="human_requested";
+       audit.intent="human_support";
+       audit.decision="explicit_human_handoff";
+     }else try{
        const bridge=await rpc('ujn_editorial_bridge_secret',{});
        if(typeof bridge!=="string"||!/^[a-f0-9]{64}$/.test(bridge))throw Error("EDITORIAL_BRIDGE_MISSING");
        const response=await fetch('https://leytqsyfrmzhectatcqm.supabase.co/functions/v1/ujn-wa-ai-agent-v1',{
@@ -259,7 +266,8 @@ Deno.serve(async req=>{
      if(suspicious){answer="Recebi sua mensagem. Para evitar links não verificados, encaminhei a solicitação à equipe editorial.";handoff=true;source="unverified_url_blocked";audit.decision="blocked_unapproved_url";}
      const saved=await rpc('ujn_bot_reply',{
        p_id:thread.id,p_event:event,p_revision:thread.revision,p_text:answer,
-       p_payload:{text:answer,choices:[],links:[],source:"brain_ujn_editorial_ai",evidence:source,audit:{...audit,escalated:handoff}},
+       p_payload:{text:answer,choices:handoff?[]:['5 — Outra dúvida','Falar com a equipe','MENU'],links:[],
+        whatsapp_navigation:handoff?undefined:'supportAnswer',source:"brain_ujn_editorial_ai",evidence:source,audit:{...audit,escalated:handoff}},
        p_state:thread.bot_state||{},p_handoff:handoff
      });
      if(handoff){

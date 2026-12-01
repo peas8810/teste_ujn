@@ -18,7 +18,7 @@ export async function serviceTurn(c,input,dep){
    RJNM:{name:'RJNM',url:'https://jrnm.ojsbr.com/juridica',consult:'https://jrnm.ojsbr.com/juridica/declaracoes/consulta'}
   };
   const withNavigation=(navigation, body, choices)=>({...response(body,choices),whatsappNavigation:navigation});
-  const results=(body,hasMore=false)=>withNavigation(hasMore?'resultMore':'result',body,['REVISTAS','Falar com uma pessoa']);
+  const results=(body,hasMore=false)=>withNavigation(hasMore?'resultMore':'result',body,['REVISTAS','5 — Digite sua dúvida','Falar com uma pessoa']);
   const clearResults=()=>{delete state.articleResultPages;delete state.articleResultOffset;};
   const list="*Escolha uma das 5 revistas:*\n• REMUNOM\n• JIRRS\n• NEXUS\n• RSV\n• RJNM\n\nEscreva a revista para consultar por *DOI* ou *nome do autor*.\nPara voltar ao início, digite MENU.";
   if(t==='revistas'||t==='revista'||t==='outra revista'||t==='escolher revista'){delete state.journal;clearResults();return withNavigation('journals',list,['REMUNOM','JIRRS','NEXUS','RSV','RJNM']);}
@@ -44,7 +44,7 @@ export async function serviceTurn(c,input,dep){
 
 
   if(t==='mais opcoes')
-   return withNavigation('journalOptions','*'+journal.name+' — mais opções*\n\nDigite SUBMETER, NORMAS, REVISTAS ou FALAR COM A EQUIPE.', ['SUBMETER','NORMAS','REVISTAS','Falar com a equipe']);
+   return withNavigation('journalOptions','*'+journal.name+' — mais opções*\n\nDigite SUBMETER, NORMAS ou REVISTAS. Para enviar uma dúvida, digite 5. Para atendimento humano, digite FALAR COM A EQUIPE.', ['SUBMETER','NORMAS','REVISTAS','5 — Digite sua dúvida','Falar com a equipe']);
 
   const articleLine=(a,i)=>(i+1)+". *"+String(a.title||"").slice(0,200)+"*\nID: "+a.id+
   (a.authors?"\nAutores: "+String(a.authors).slice(0,250):"")+
@@ -82,7 +82,7 @@ export async function serviceTurn(c,input,dep){
   if(t==='status'||t==='andamento'||t==='acompanhar'||t==='meu artigo'||t==='movimentacoes'||t==='movimentacao'){
    state.waiting_article_search=true;
    clearResults();
-   return withNavigation('search',"*Consulta de artigos — "+journal.name+"*\n\nPesquise por *nome do autor*, *título* ou *DOI*.\n\nExemplos:\nDOI: 10.66104/7y0mwb41\nAUTOR: Maria Thereza Sarmento Nascimento\nTÍTULO: Reconhecimento de novas estruturas familiares\n\nVou consultar a página oficial e, quando necessário, a integração editorial. O resultado aparecerá aqui. Não serão exibidos pareceres nem links administrativos.",["REVISTAS","Falar com uma pessoa"]);
+   return withNavigation('search',"*Consulta de artigos — "+journal.name+"*\n\nPesquise por *nome do autor*, *título* ou *DOI*.\n\nExemplos:\nDOI: 10.66104/7y0mwb41\nAUTOR: Maria Thereza Sarmento Nascimento\nTÍTULO: Reconhecimento de novas estruturas familiares\n\nVou consultar a página oficial e, quando necessário, a integração editorial. O resultado aparecerá aqui. Não serão exibidos pareceres nem links administrativos.",["REVISTAS","5 — Digite sua dúvida","Falar com uma pessoa"]);
   }
   if(t==='declaracao'||t==='declaracoes'||t==='certificado'||t==='consultar declaracao'){
    return response("*Declarações — "+journal.name+"*\n\nConsulte os documentos públicos nesta página:\n"+journal.consult+"\n\nAlguns documentos podem exigir autenticação ou os dados do artigo.",['STATUS','REVISTAS'],false,[{label:'Consultar declarações',url:journal.consult}]);
@@ -120,7 +120,7 @@ export async function serviceTurn(c,input,dep){
   return response('ArticleGenius: https://www.articlegenius.org/',[],false,[{label:'ArticleGenius',url:'https://www.articlegenius.org/'}]);
  }
  if(c.service_id==='suporte'&&['informacoes','informacao','duvidas','ajuda','opcoes','iniciar atendimento'].includes(t)){
-  return response("*5. INFORMAÇÕES E ATENDIMENTO — EDITORA UJN*\n\nDescreva sua dúvida com suas próprias palavras. Nosso assistente consulta informações editoriais, as cinco revistas e orientações presentes no histórico de atendimento para responder com mais precisão.\n\nSe o assunto for um artigo, informe a revista e o número da submissão. Informações individuais são fornecidas somente após verificação do vínculo com o autor.\n\nPara falar diretamente com a equipe, digite *FALAR COM UMA PESSOA*.\n\nDigite *MENU* para voltar às cinco opções.",['MENU','Falar com uma pessoa']);
+  return response("*5. INFORMAÇÕES E ATENDIMENTO — EDITORA UJN*\n\nDigite sua dúvida com suas próprias palavras e vamos tentar responder por aqui. Nosso assistente consulta informações editoriais, as cinco revistas e orientações presentes no histórico de atendimento para responder com mais precisão.\n\nSe o assunto for um artigo, informe a revista e o número da submissão. Informações individuais são fornecidas somente após verificação do vínculo com o autor.\n\nPara falar diretamente com a equipe, digite *FALAR COM UMA PESSOA*.\n\nDigite *MENU* para voltar às cinco opções.",['MENU','Falar com uma pessoa']);
  }
  if(c.service_id==='editora'){
   return response('*Editora UJN — Publicação de Livro*\n\nConheça os serviços editoriais, consulte os planos ou envie sua proposta de livro ou e-book. Para tratar de uma proposta com a equipe, digite *FALAR COM UMA PESSOA*.',['Falar com uma pessoa'],false,[{label:'Catálogo e planos',url:'https://publisherujn.com/editora/'},{label:'Enviar proposta de livro',url:'https://publisherujn.com/editora/publicar/'}]);

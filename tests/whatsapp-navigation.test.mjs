@@ -70,3 +70,21 @@ test('when Meta rejects interactive options, text is the only fallback', async (
   }, async response => { assert.equal(response.status,200); calls.push('recorded'); }, 'MENU de teste', 'home');
   assert.deepEqual(calls,['interactive','text','recorded']);
 });
+
+test('asking a question precedes human support and uses service five', async () => {
+  const search = interactiveNavigation('search', 'Buscar artigo').interactive;
+  const titles = search.action.buttons.map(x => x.reply.title);
+  assert.deepEqual(titles, ['Trocar revista', 'Digite sua dúvida', 'Falar com a equipe']);
+  const more = interactiveNavigation('journalOptions', 'Mais opções').interactive;
+  assert.deepEqual(more.action.sections[0].rows.slice(-2).map(x => x.title), ['Digite sua dúvida', 'Falar com a equipe']);
+  assert.equal(option('ask', 'list_reply').command, '5');
+  assert.equal(option('ask').sector, true);
+  const entry = await serviceTurn({service_id:'suporte',flow_snapshot:{}},{text:'Informações'},{});
+  assert.match(entry.text, /Digite sua dúvida/);
+  assert.equal(entry.handoff,false);
+  const answer = interactiveNavigation('supportAnswer', 'Informação encontrada').interactive;
+  assert.deepEqual(answer.action.buttons.map(x => x.reply.title), ['Outra dúvida', 'Falar com a equipe', 'Menu principal']);
+  assert.equal(option('askAgain').command,'5');
+  assert.equal(option('human').command,'FALAR COM A EQUIPE');
+  assert.equal(option('human').editorial,undefined);
+});

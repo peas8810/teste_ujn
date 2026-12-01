@@ -21,7 +21,9 @@ const actions = {
   submit: {title: 'Submeter artigo', command: 'SUBMETER', editorial: true},
   rules: {title: 'Normas da revista', command: 'NORMAS', editorial: true},
   journals: {title: 'Trocar revista', command: 'REVISTAS', editorial: true},
-  human: {title: 'Falar com a equipe', command: 'FALAR COM A EQUIPE', editorial: true},
+  ask: {title: 'Digite sua dúvida', command: '5', sector: true},
+  askAgain: {title: 'Outra dúvida', command: '5', sector: true},
+  human: {title: 'Falar com a equipe', command: 'FALAR COM A EQUIPE'},
   moreResults: {title: 'Ver mais', command: 'MAIS', editorial: true},
 };
 
@@ -36,8 +38,9 @@ const navigation = {
   certificates: {items: ['service2', 'service6', 'service7', 'menu'], list: 'Ver opções'},
   journals: {items: ['remunom', 'jirrs', 'nexus', 'rsv', 'rjnm'], list: 'Escolher revista'},
   journal: {items: ['search', 'declarations', 'moreOptions']},
-  journalOptions: {items: ['submit', 'rules', 'journals', 'human'], list: 'Ver opções'},
-  search: {items: ['journals', 'human']},
+  journalOptions: {items: ['submit', 'rules', 'journals', 'ask', 'human'], list: 'Ver opções'},
+  search: {items: ['journals', 'ask', 'human']},
+  supportAnswer: {items: ['askAgain', 'human', 'menu']},
   result: {items: ['newSearch', 'journals']},
   resultMore: {items: ['moreResults', 'newSearch', 'journals']},
 };
