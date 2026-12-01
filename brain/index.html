@@ -1703,13 +1703,16 @@ function crmManualDisplay(d){
   unavailable.length?"Falha ao atualizar "+unavailable.join(", ")+". Dados anteriores são exibidos quando disponíveis.":""
  ].filter(Boolean).join(" ");
  const unique=values=>[...new Set(values.filter(Boolean))].join(" · ")||"—";
+ const contactsWithHistory=new Set(crmNextContacts(d).map(contact=>contact.phone));
  makeEditorialTable(root,["Nome / e-mail","WhatsApp","Revista / artigo","Origem","Último registro","Situação","Ações"],page.visible.map(contact=>{
   const actions=elem("div",undefined,"crm-edit-actions");
   const records=contact.records;
-  const open=elem("button","Atender / Histórico","btn small");
-  open.type="button";
-  open.onclick=()=>editorialOpenService(contact.phone_e164);
-  actions.append(open);
+  if(contactsWithHistory.has(crmNextPhone(contact.phone_e164))){
+   const open=elem("button","Atender / Histórico","btn small");
+   open.type="button";
+   open.onclick=()=>editorialOpenService(contact.phone_e164);
+   actions.append(open);
+  }
   const editable=new Set();
   for(const row of records){
    if(!row.id||!["Cadastro manual","Autorização editorial"].includes(row.source_type))continue;
