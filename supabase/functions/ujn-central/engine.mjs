@@ -17,62 +17,72 @@ export async function serviceTurn(c,input,dep){
    RSV:{name:'RSV',url:'https://rsv.ojsbr.com/rsv',consult:'https://rsv.ojsbr.com/rsv/declaracoes/consulta'},
    RJNM:{name:'RJNM',url:'https://jrnm.ojsbr.com/juridica',consult:'https://jrnm.ojsbr.com/juridica/declaracoes/consulta'}
   };
+  const withNavigation=(navigation, body, choices)=>({...response(body,choices),whatsappNavigation:navigation});
+  const results=(body,hasMore=false)=>withNavigation(hasMore?'resultMore':'result',body,['REVISTAS','Falar com uma pessoa']);
+  const clearResults=()=>{delete state.articleResultPages;delete state.articleResultOffset;};
   const list="*Escolha uma das 5 revistas:*\n• REMUNOM\n• JIRRS\n• NEXUS\n• RSV\n• RJNM\n\nEscreva a revista para consultar por *DOI* ou *nome do autor*.\nPara voltar ao início, digite MENU.";
-  if(t==='revistas'||t==='revista'||t==='outra revista'||t==='escolher revista'){delete state.journal;return response(list,['REMUNOM','JIRRS','NEXUS','RSV','RJNM']);}
+  if(t==='revistas'||t==='revista'||t==='outra revista'||t==='escolher revista'){delete state.journal;clearResults();return withNavigation('journals',list,['REMUNOM','JIRRS','NEXUS','RSV','RJNM']);}
   const found=Object.keys(magazines).find(key=>t===normalize(key)||t===normalize(magazines[key].name));
   if(found){
    state.journal=found;
+   clearResults();
    state.waiting_article_search=false;
-   return response("*"+magazines[found].name+"* — como podemos ajudar?\n\n• STATUS — consultar por DOI ou nome do autor\n• DECLARAÇÃO — consultar documentos públicos\n• SUBMETER — abrir ArticleRun\n• NORMAS — acessar a revista\n• REVISTAS — escolher outra publicação\n• FALAR COM UMA PESSOA — atendimento humano",['STATUS','DECLARAÇÃO','SUBMETER','NORMAS','REVISTAS']);
+   return withNavigation('journal',"*"+magazines[found].name+"* — como podemos ajudar?\n\n• STATUS — consultar por DOI ou nome do autor\n• DECLARAÇÃO — consultar documentos públicos\n• SUBMETER — abrir ArticleRun\n• NORMAS — acessar a revista\n• REVISTAS — escolher outra publicação\n• FALAR COM UMA PESSOA — atendimento humano",['STATUS','DECLARAÇÃO','SUBMETER','NORMAS','REVISTAS']);
   }
   const journal=magazines[state.journal];
   if(!journal){
    if(t==='status'||t==='andamento'||t==='acompanhar'||t==='declaracao'||t==='declaracoes'||t==='submeter'||t==='normas')
-    return response("Primeiro informe a revista.\n\n"+list,['REMUNOM','JIRRS','NEXUS','RSV','RJNM']);
+    return withNavigation('journals',"Primeiro informe a revista.\n\n"+list,['REMUNOM','JIRRS','NEXUS','RSV','RJNM']);
    if(typeof dep.contextual==="function"){
     try{
      const idea=await dep.contextual(text,"revistas");
-     if(idea?.text)return {...response(idea.text,["REMUNOM","JIRRS","NEXUS","RSV","RJNM"]),source:idea.source};
+     if(idea?.text)return {...withNavigation('journals',idea.text,["REMUNOM","JIRRS","NEXUS","RSV","RJNM"]),source:idea.source};
     }catch{}
    }
-   return response("Bem-vindo(a) à área de *Revistas científicas UJN*.\n\n"+list,['REMUNOM','JIRRS','NEXUS','RSV','RJNM']);
+   return withNavigation('journals',"Bem-vindo(a) à área de *Revistas científicas UJN*.\n\n"+list,['REMUNOM','JIRRS','NEXUS','RSV','RJNM']);
   }
 
+
+  if(t==='mais opcoes')
+   return withNavigation('journalOptions','*'+journal.name+' — mais opções*\n\nDigite SUBMETER, NORMAS, REVISTAS ou FALAR COM A EQUIPE.', ['SUBMETER','NORMAS','REVISTAS','Falar com a equipe']);
 
   const articleLine=(a,i)=>(i+1)+". *"+String(a.title||"").slice(0,200)+"*\nID: "+a.id+
   (a.authors?"\nAutores: "+String(a.authors).slice(0,250):"")+
   "\nSituação: "+a.status+(a.submitted_at?"\nData de submissão: "+a.submitted_at:"")+
   (a.doi?"\nDOI: https://doi.org/"+encodeURI(a.doi):"")+
   (Array.isArray(a.links)&&a.links.length?"\n"+a.links.filter(l=>l.url&&l.label).slice(0,2).map(l=>l.label+": "+l.url).join("\n"):"");
+  if(t==="mais"&& !state.articleResultPages?.length)return results("Digite o nome do autor, o título ou o DOI para fazer uma busca.");
   if(t==="mais"&&Array.isArray(state.articleResultPages)&&state.articleResultPages.length){
    const offset=Number(state.articleResultOffset||0),chunk=state.articleResultPages.slice(offset,offset+2);
-   if(!chunk.length)return response("Todos os resultados desta consulta já foram apresentados. Envie outro nome, título ou DOI.",["REVISTAS","Falar com uma pessoa"]);
+   if(!chunk.length)return results("Todos os resultados desta consulta já foram apresentados. Envie outro nome, título ou DOI.");
    const rows=chunk.map((a,i)=>articleLine(a,offset+i)).join("\n\n");
    state.articleResultOffset=offset+chunk.length;
-   return response("*"+journal.name+" — continuação*\n\n"+rows+
+   return results("*"+journal.name+" — continuação*\n\n"+rows+
      (state.articleResultOffset<state.articleResultPages.length?"\n\nDigite MAIS para continuar.":"\n\nFim dos resultados desta consulta. Para pesquisar novamente, envie outro termo."),
-     ["REVISTAS","Falar com uma pessoa"]);
+     state.articleResultOffset<state.articleResultPages.length);
   }
   const normalizedQuery=text.trim().replace(/^(?:autor|doi|título|titulo)\s*:\s*/i,"").trim();
   const doiQuery=/^(?:https?:\/\/(?:dx\.)?doi\.org\/)?10\.\d{4,9}\/\S+$/i.test(normalizedQuery);
   const titleQuery=/^(?:título|titulo)\s*:/i.test(text.trim());
-  const isControl=/^(?:status|andamento|acompanhar|normas|submeter|declaracao|declaracoes|revistas|menu|informacoes)$/i.test(t);
+  const isControl=/^(?:mais|status|andamento|acompanhar|normas|submeter|declaracao|declaracoes|revistas|menu|informacoes)$/i.test(t);
   if(state.waiting_article_search&&!isControl&&normalizedQuery.length>=3&&normalizedQuery.length<=120){
    if(/^\d+$/.test(normalizedQuery))return response("A consulta é feita por *DOI*, *título* ou *nome do autor*.\n\nExemplos:\nDOI: 10.66104/7y0mwb41\nAUTOR: Maria Thereza Sarmento Nascimento",["REVISTAS","Falar com uma pessoa"]);
+   clearResults();
    const term=doiQuery?normalizedQuery.replace(/^https?:\/\/(?:dx\.)?doi\.org\//i,""):normalizedQuery;
    try{
     const result=await dep.publicSearch(state.journal,(doiQuery?"DOI: ":titleQuery?"TÍTULO: ": /^(?:autor)\s*:/i.test(text.trim())?"AUTOR: ":"")+term);
-    if(result.error)return response("A página oficial de consulta de *"+journal.name+"* não retornou dados verificáveis neste momento. Não é possível concluir se existe uma submissão com esses dados.\n\nTente outro DOI ou nome do autor.",["REVISTAS","Falar com uma pessoa"]);
-    if(!result.items?.length)return response("Nenhum artigo foi confirmado nos sistemas de consulta de *"+journal.name+"* com os dados informados. Verifique o nome completo, DOI ou título e tente novamente.",["REVISTAS","Falar com uma pessoa"]);
+    if(result.error)return results("A página oficial de consulta de *"+journal.name+"* não retornou dados verificáveis neste momento. Não é possível concluir se existe uma submissão com esses dados.\n\nTente outro DOI ou nome do autor.");
+    if(!result.items?.length)return results("Nenhum artigo foi confirmado nos sistemas de consulta de *"+journal.name+"* com os dados informados. Verifique o nome completo, DOI ou título e tente novamente.");
     state.articleResultPages=result.items.slice(0,8);
     state.articleResultOffset=Math.min(2,state.articleResultPages.length);
     const rows=state.articleResultPages.slice(0,2).map((a,i)=>articleLine(a,i)).join("\n\n");
-    return response("*"+journal.name+" — consulta editorial*\n\n"+rows+(state.articleResultOffset<state.articleResultPages.length?"\n\nDigite MAIS para ver os próximos resultados.":"")+"\n\nPara pesquisar novamente, envie outro nome, título ou DOI. Para trocar de revista, escreva REVISTAS.",["REVISTAS","Falar com uma pessoa"]);
-   }catch{return response("Não foi possível concluir a consulta oficial. Tente novamente ou fale com a equipe.",["REVISTAS","Falar com uma pessoa"]);}
+    return results("*"+journal.name+" — consulta editorial*\n\n"+rows+(state.articleResultOffset<state.articleResultPages.length?"\n\nDigite MAIS para ver os próximos resultados.":"")+"\n\nPara pesquisar novamente, envie outro nome, título ou DOI. Para trocar de revista, escreva REVISTAS.",state.articleResultOffset<state.articleResultPages.length);
+   }catch{return results("Não foi possível concluir a consulta oficial. Tente novamente ou fale com a equipe.");}
   }
   if(t==='status'||t==='andamento'||t==='acompanhar'||t==='meu artigo'||t==='movimentacoes'||t==='movimentacao'){
    state.waiting_article_search=true;
-   return response("*Consulta de artigos — "+journal.name+"*\n\nPesquise por *nome do autor*, *título* ou *DOI*.\n\nExemplos:\nDOI: 10.66104/7y0mwb41\nAUTOR: Maria Thereza Sarmento Nascimento\nTÍTULO: Reconhecimento de novas estruturas familiares\n\nVou consultar a página oficial e, quando necessário, a integração editorial. O resultado aparecerá aqui. Não serão exibidos pareceres nem links administrativos.",["REVISTAS","Falar com uma pessoa"]);
+   clearResults();
+   return withNavigation('search',"*Consulta de artigos — "+journal.name+"*\n\nPesquise por *nome do autor*, *título* ou *DOI*.\n\nExemplos:\nDOI: 10.66104/7y0mwb41\nAUTOR: Maria Thereza Sarmento Nascimento\nTÍTULO: Reconhecimento de novas estruturas familiares\n\nVou consultar a página oficial e, quando necessário, a integração editorial. O resultado aparecerá aqui. Não serão exibidos pareceres nem links administrativos.",["REVISTAS","Falar com uma pessoa"]);
   }
   if(t==='declaracao'||t==='declaracoes'||t==='certificado'||t==='consultar declaracao'){
    return response("*Declarações — "+journal.name+"*\n\nConsulte os documentos públicos nesta página:\n"+journal.consult+"\n\nAlguns documentos podem exigir autenticação ou os dados do artigo.",['STATUS','REVISTAS'],false,[{label:'Consultar declarações',url:journal.consult}]);

@@ -1,0 +1,78 @@
+const actions = {
+  articles: {title: 'Artigos e revistas', group: 'articles'},
+  certificates: {title: 'Certificados/Livros', group: 'certificates'},
+  service1: {title: '1. Revistas', command: '1', sector: true},
+  service2: {title: '2. Academy', command: '2', sector: true},
+  service3: {title: '3. ArticleGenius', command: '3', sector: true},
+  service4: {title: '4. Submeter artigo', command: '4', sector: true},
+  service5: {title: 'Informações e ajuda', command: '5', sector: true},
+  service6: {title: '6. Editora — Livros', command: '6', sector: true},
+  service7: {title: '7. PlagIA', command: '7', sector: true},
+  menu: {title: 'Menu principal', command: 'MENU'},
+  remunom: {title: 'REMUNOM', command: 'REMUNOM', editorial: true},
+  jirrs: {title: 'JIRRS', command: 'JIRRS', editorial: true},
+  nexus: {title: 'NEXUS', command: 'NEXUS', editorial: true},
+  rsv: {title: 'RSV', command: 'RSV', editorial: true},
+  rjnm: {title: 'RJNM', command: 'RJNM', editorial: true},
+  search: {title: 'Buscar artigo', command: 'STATUS', editorial: true},
+  newSearch: {title: 'Nova busca', command: 'STATUS', editorial: true},
+  declarations: {title: 'Declarações', command: 'DECLARAÇÃO', editorial: true},
+  moreOptions: {title: 'Mais opções', command: 'MAIS OPÇÕES', editorial: true},
+  submit: {title: 'Submeter artigo', command: 'SUBMETER', editorial: true},
+  rules: {title: 'Normas da revista', command: 'NORMAS', editorial: true},
+  journals: {title: 'Trocar revista', command: 'REVISTAS', editorial: true},
+  human: {title: 'Falar com a equipe', command: 'FALAR COM A EQUIPE', editorial: true},
+  moreResults: {title: 'Ver mais', command: 'MAIS', editorial: true},
+};
+
+export const menuGroups = {
+  articles: '*Artigos e revistas*\n\n1. Revistas\n3. ArticleGenius — escrita e revisão\n4. Submeter artigo pelo ArticleRun\n\nToque em uma opção ou digite o número.',
+  certificates: '*Certificados e Livros*\n\n2. Academy — certificados\n6. Editora — publicação de livro\n7. PlagIA — similaridade e relatórios\n\nToque em uma opção ou digite o número.',
+};
+
+const navigation = {
+  home: {items: ['articles', 'certificates', 'service5']},
+  articles: {items: ['service1', 'service3', 'service4', 'menu'], list: 'Ver opções'},
+  certificates: {items: ['service2', 'service6', 'service7', 'menu'], list: 'Ver opções'},
+  journals: {items: ['remunom', 'jirrs', 'nexus', 'rsv', 'rjnm'], list: 'Escolher revista'},
+  journal: {items: ['search', 'declarations', 'moreOptions']},
+  journalOptions: {items: ['submit', 'rules', 'journals', 'human'], list: 'Ver opções'},
+  search: {items: ['journals', 'human']},
+  result: {items: ['newSearch', 'journals']},
+  resultMore: {items: ['moreResults', 'newSearch', 'journals']},
+};
+
+const prefix = 'ujn_nav:';
+
+export function navigationSelection(message) {
+  if (message.type !== 'interactive') return null;
+  const choice = message.interactive?.button_reply || message.interactive?.list_reply;
+  if (typeof choice?.id !== 'string' || !choice.id.startsWith(prefix)) return null;
+  const key = choice.id.slice(prefix.length);
+  return Object.hasOwn(actions, key) ? actions[key] : null;
+}
+
+export function interactiveNavigation(name, text) {
+  if (!Object.hasOwn(navigation, name) || !text.trim() || text.length > 1024) return null;
+  const {items, list} = navigation[name];
+  const options = items.map(key => ({id: prefix + key, title: actions[key].title}));
+  const action = list
+    ? {button: list, sections: [{rows: options}]}
+    : {buttons: options.map(reply => ({type: 'reply', reply}))};
+  return {type: 'interactive', interactive: {type: list ? 'list' : 'button', body: {text}, action}};
+}
+
+export async function sendNavigationMessage(send, record, text, name, interactiveText = text) {
+  const plain = {type: 'text', text: {body: text.slice(0, 4096), preview_url: false}};
+  const compact = interactiveNavigation(name, interactiveText);
+  const response = compact ? await send(compact) : await send(plain);
+  // A rejected request can be retried as text. A transport failure may already have sent a message.
+  const accepted = compact && response.status === 400 ? await send(plain) : response;
+  const data = await record(accepted);
+  if (!compact) {
+    const controls = interactiveNavigation(name, 'O que você quer fazer agora?');
+    // The full response is already stored with its Meta ID. The optional controls cannot duplicate it.
+    if (controls) await send(controls).then(r => r.body?.cancel()).catch(() => {});
+  }
+  return data;
+}

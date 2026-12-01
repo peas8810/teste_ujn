@@ -1,5 +1,6 @@
 import {api,rpc,BASE,SR,processTurn,hash,boundedBytes} from '../academy-chat/backend.ts';
 import {serviceTurn,SERVICES} from './engine.mjs';
+import {sendNavigationMessage} from './whatsapp-navigation.mjs';
 export {api,rpc,BASE,SR,hash,boundedBytes};
 export const id=(v:any)=>{if(typeof v!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v))throw Error('Identificador inválido');return v;};
 export const esc=(v:any)=>encodeURIComponent(String(v));
@@ -249,7 +250,7 @@ export async function incoming(contactId:string,service:string,event:string,text
  let globalMenu;
  try{globalMenu=(await api('/rest/v1/ujn_menu_settings?select=body&singleton=eq.true&limit=1'))[0]?.body;}catch{}
  try{response=await serviceTurn(c,{text,file,event,userId},{menu:globalMenu,academy:(uid:string,e:string,i:any)=>processTurn(uid,'ujn:'+e,channel?'whatsapp':'web',i),upload:(f:any)=>saveFile(c,f,event),publicSearch:officialMirrorSearch,privateStatus:verifiedEditorialStatus,editorSearch:editorOjsSearch,contextual:(message:string,serv:string)=>contextualFallback(message,serv,event)});}catch(e){response={text:e.message||'Não foi possível concluir. Tente novamente.',choices:['Continuar','Falar com uma pessoa'],state:c.bot_state,handoff:false,links:[]};}
- const saved=await rpc('ujn_bot_reply',{p_id:c.id,p_event:event,p_revision:c.revision,p_text:response.text,p_payload:{text:response.text,choices:response.choices,links:response.links,source:response.source||"legacy_bot"},p_state:response.state,p_handoff:response.handoff});return {conversation:c.id,reply:saved.paused?null:response};
+ const saved=await rpc('ujn_bot_reply',{p_id:c.id,p_event:event,p_revision:c.revision,p_text:response.text,p_payload:{text:response.text,choices:response.choices,links:response.links,source:response.source||"legacy_bot",whatsapp_navigation:channel?response.whatsappNavigation:undefined},p_state:response.state,p_handoff:response.handoff});return {conversation:c.id,reply:saved.paused?null:response};
 }
 export async function dispatch(outboxId:string,claim='ujn_outbox_claim'){
  const o=await rpc(claim,{p_id:id(outboxId)});if(!o)return {state:'UNCHANGED'};
@@ -258,9 +259,20 @@ export async function dispatch(outboxId:string,claim='ujn_outbox_claim'){
  const m=(await api('/rest/v1/ujn_messages?select=body,payload,conversation_id&id=eq.'+o.message_id))[0],c=await conversation(m.conversation_id);
  const owner=(await api('/rest/v1/ujn_contacts?select=user_id,phone&id=eq.'+c.contact_id))[0];if(owner?.user_id){const binding=await api('/rest/v1/academy_chat_links?select=user_id&user_id=eq.'+owner.user_id+'&phone=eq.'+o.phone+'&expires_at=gt.'+esc(new Date().toISOString()));if(!binding.length)throw Error('Vínculo da conta expirado. Consulte pelo portal.');}
  if(!c.last_customer_at||Date.now()-Date.parse(c.last_customer_at)>23*3600000){await api('/rest/v1/ujn_outbox?id=eq.'+o.id,'PATCH',{state:'NEEDS_TEMPLATE',lease_until:null,error:'Fora da janela de resposta. Aguarde nova mensagem ou use um template aprovado.'});return {state:'NEEDS_TEMPLATE'};}
- const links=(m.payload?.links||[]).map((l:any)=>l.label+': '+l.url).join('\n'),choices=(m.payload?.choices||[]).join(' · '),body=[m.body,links,choices?'Opções: '+choices:''].filter(Boolean).join('\n\n').slice(0,4096);
- const response=await fetch('https://graph.facebook.com/'+config.graph_version+'/'+config.phone_number_id+'/messages',{method:'POST',headers:{authorization:'Bearer '+config.secrets.token,'content-type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',to:o.phone,type:'text',text:{body,preview_url:false}}),signal:AbortSignal.timeout(15000)});const data=await response.json();if(!response.ok||!data.messages?.[0]?.id)throw Error('A Meta não confirmou o envio');
- await api('/rest/v1/ujn_outbox?id=eq.'+o.id,'PATCH',{state:'SENT',provider_id:data.messages[0].id,lease_until:null,error:null});return {state:'SENT'};
+ const links=(m.payload?.links||[]).map((l:any)=>l.label+': '+l.url).join('\n');
+ const choices=(m.payload?.choices||[]).join(' · ');
+ const interactiveText=[m.body,links].filter(Boolean).join('\n\n');
+ const body=[interactiveText,choices?'Opções: '+choices:''].filter(Boolean).join('\n\n');
+ const deliver=(message:object)=>fetch('https://graph.facebook.com/'+config.graph_version+'/'+config.phone_number_id+'/messages',{
+  method:'POST',headers:{authorization:'Bearer '+config.secrets.token,'content-type':'application/json'},
+  body:JSON.stringify({messaging_product:'whatsapp',to:o.phone,...message}),signal:AbortSignal.timeout(15000)
+ });
+ await sendNavigationMessage(deliver,async (response:Response)=>{
+  const data=await response.json();
+  if(!response.ok||!data.messages?.[0]?.id)throw Error('A Meta não confirmou o envio');
+  await api('/rest/v1/ujn_outbox?id=eq.'+o.id,'PATCH',{state:'SENT',provider_id:data.messages[0].id,lease_until:null,error:null});
+ },body,m.payload?.whatsapp_navigation,interactiveText);
+ return {state:'SENT'};
  }catch(e){await api('/rest/v1/ujn_outbox?id=eq.'+o.id,'PATCH',{state:'FAILED',lease_until:null,error:String(e.message).slice(0,200)});return {state:'FAILED'};}
 }
 export async function dispatchPending(outboxId:string){return dispatch(outboxId,'ujn_outbox_claim_pending');}

@@ -1,5 +1,6 @@
 import {api,rpc,hash,boundedBytes,contact,incoming,flush,esc,id} from '../ujn-central/shared.ts';
 import {resolveService} from '../ujn-central/engine.mjs';
+import {menuGroups,navigationSelection,sendNavigationMessage} from '../ujn-central/whatsapp-navigation.mjs';
 export async function signature(body:string,header:string|null,secret:string){if(!secret||!/^sha256=[a-f0-9]{64}$/.test(header||''))return false;const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);const bytes=new Uint8Array(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(body)));let diff=0;for(let i=0;i<32;i++)diff|=bytes[i]^parseInt(header!.slice(7+i*2,9+i*2),16);return diff===0;}
 Deno.serve(async req=>{
  const reply=(v:string,status=200)=>new Response(v,{status});const url=new URL(req.url);let cfg;
@@ -11,10 +12,19 @@ Deno.serve(async req=>{
  if(!await signature(raw,req.headers.get('x-hub-signature-256'),secrets.app_secret))return reply('Unauthorized',401);
  let payload;try{payload=JSON.parse(raw);}catch{return reply('Invalid JSON',400);}if(payload.object!=='whatsapp_business_account')return reply('Ignored');
  const graph='https://graph.facebook.com/'+cfg.graph_version;
- const send=async(phone:string,text:string,event:string)=>{
+ const send=async(phone:string,text:string,event:string,navigation?:string)=>{
   const delivered=(await api('/rest/v1/academy_chat_deliveries?select=sent_at&id=eq.'+esc(event)))[0];if(delivered?.sent_at)return;
   if(!await rpc('academy_chat_delivery_claim',{p_id:event}))throw Error('BUSY');
-  try{const r=await fetch(graph+'/'+cfg.phone_number_id+'/messages',{method:'POST',headers:{authorization:'Bearer '+secrets.token,'content-type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',to:phone,type:'text',text:{body:text.slice(0,4096),preview_url:false}}),signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error('Delivery failed');await api('/rest/v1/academy_chat_deliveries?id=eq.'+esc(event),'PATCH',{sent_at:new Date().toISOString()});}catch(e){await api('/rest/v1/academy_chat_deliveries?id=eq.'+esc(event),'PATCH',{lease_until:new Date(0).toISOString()});throw e;}
+  const deliver=(message:object)=>fetch(graph+'/'+cfg.phone_number_id+'/messages',{
+   method:'POST',headers:{authorization:'Bearer '+secrets.token,'content-type':'application/json'},
+   body:JSON.stringify({messaging_product:'whatsapp',to:phone,...message}),signal:AbortSignal.timeout(12000)
+  });
+  try{
+   await sendNavigationMessage(deliver,async (response:Response)=>{
+    if(!response.ok)throw Error('Delivery failed');
+    await api('/rest/v1/academy_chat_deliveries?id=eq.'+esc(event),'PATCH',{sent_at:new Date().toISOString()});
+   },text,navigation);
+  }catch(e){await api('/rest/v1/academy_chat_deliveries?id=eq.'+esc(event),'PATCH',{lease_until:new Date(0).toISOString()});throw e;}
  };
  const fallbackMenu=[
  'Olá! Bem-vindo(a) à *Editora UJN*!',
@@ -89,7 +99,13 @@ Deno.serve(async req=>{
  }
 
  for(const m of v.messages||[]){if(!/^\d{8,15}$/.test(m.from)||typeof m.id!=='string'||m.id.length>140)continue;const at=Number(m.timestamp)*1000;if(!Number.isFinite(at)||Date.now()-at>23*3600000||at>Date.now()+300000)continue;
- const event='ujnwa:'+await hash(cfg.id+':'+m.id),text=String(m.text?.body||m.button?.text||m.interactive?.button_reply?.title||'').slice(0,2500),link=text.trim().match(/^VINCULAR ([a-f0-9]{64})$/i);
+ const selection=navigationSelection(m);
+ const event='ujnwa:'+await hash(cfg.id+':'+m.id);
+ if(selection?.group){
+  await send(m.from,menuGroups[selection.group],event,selection.group);
+  continue;
+ }
+ const text=String(selection?.command||m.text?.body||m.button?.text||m.interactive?.button_reply?.title||'').slice(0,2500),link=text.trim().match(/^VINCULAR ([a-f0-9]{64})$/i);
 
  // Marketing consent is separate from editorial notifications.
  if(/^UJN MARKETING (?:SIM|PARAR)$/i.test(text.trim())){
@@ -155,6 +171,10 @@ Deno.serve(async req=>{
  if(/^desconectar$/i.test(text.trim())){if(bound)await api('/rest/v1/academy_chat_links?user_id=eq.'+bound.user_id,'DELETE');await send(m.from,'Conta desconectada. Seus pedidos continuam no site.',event);continue;}
  if(bound){const a=await api('/auth/v1/admin/users/'+bound.user_id);if(!a?.id||a.deleted_at||(a.banned_until&&Date.parse(a.banned_until)>Date.now()))throw Error('Invalid account');}
  const cid=await contact(bound?.user_id||null,m.from),c=(await api('/rest/v1/ujn_contacts?select=current_service&id=eq.'+cid))[0];let service=c.current_service;
+ if(selection?.editorial&&service!=='revistas'){
+  await send(m.from,'Para usar esta opção, escolha primeiro *1. Revistas*.\n\n'+await getMenu(),event,'home');
+  continue;
+ }
  const t=text.trim();
  // WhatsApp Inteligente 2.0: 10% shadow pilot on real conversations.
  // NO WhatsApp transmission, no state changes, and no bridge between personal datasets.
@@ -260,11 +280,11 @@ Deno.serve(async req=>{
 
  if(/^(?:menu|inicio|início|trocar serviço|trocar servico|voltar ao menu|voltar|oi|ola|olá|bom dia|boa tarde|boa noite|teste)$/i.test(t)){
    await api('/rest/v1/ujn_contacts?id=eq.'+cid,'PATCH',{current_service:null});
-   await send(m.from,await getMenu(),event);continue;
+   await send(m.from,await getMenu(),event,'home');continue;
  }
  // Numeric sector navigation stays active even when a previous sector was selected.
  // Preserve numeric answers while a guided intake form is in progress.
- const numericChoice=/^[1-7]$/.test(t);
+ const numericChoice=!selection?.sector&&/^[1-7]$/.test(t);
  let inForm=false;
  if(service&&numericChoice){
    const active=await api('/rest/v1/ujn_conversations?select=bot_state,state&contact_id=eq.'+cid+'&service_id=eq.'+esc(service)+'&state=neq.CLOSED&order=created_at.desc&limit=1');
@@ -284,7 +304,7 @@ Deno.serve(async req=>{
    service=selected;
    await api('/rest/v1/ujn_contacts?id=eq.'+cid,'PATCH',{current_service:service});
  }
- if(!service){await send(m.from,await getMenu(),event);continue;}
+ if(!service){await send(m.from,await getMenu(),event,'home');continue;}
  let file;const media=m.document||m.image;if(media?.id){if(!/^\d+$/.test(media.id))throw Error('Invalid media');file={name:media.filename||'foto.jpg',bytes:async()=>{const r=await fetch(graph+'/'+media.id,{headers:{authorization:'Bearer '+secrets.token},signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error('Reenvie o arquivo.');const d=await r.json(),location=new URL(d.url);if(location.protocol!=='https:'||!(location.hostname.endsWith('.fbsbx.com')||location.hostname==='lookaside.facebook.com')||Number(d.file_size)>10485760)throw Error('Arquivo inválido ou maior que 10 MB.');return boundedBytes(await fetch(location,{headers:{authorization:'Bearer '+secrets.token},redirect:'error',signal:AbortSignal.timeout(20000)}));}};}
  if(!file&&!text){await send(m.from,'Envie texto, PDF, DOCX, JPG ou PNG de até 10 MB. Áudios ainda não são transcritos.',event);continue;}
  const directText=selected==='revistas'?'REVISTAS':selected==='academy'?'Iniciar':selected==='editora'||selected==='plagia'?text:selected?'Informações':text;
