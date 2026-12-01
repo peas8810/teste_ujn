@@ -102,9 +102,13 @@ async function policyAnswer(question:string,journal:string,topic:RegExp){
    return {score,line,doc,fee};
  })).filter((x:any)=>x.score>0&&(!fees||x.fee)&&x.line.length>=(fees?12:32)&&!/(?:https?:|@|pix|boleto|bank account|transferencia|agencia|checkout)/i.test(x.line)).sort((a:any,b:any)=>b.score-a.score);
  if(candidates.length){
-  const first=candidates[0], selected=candidates.filter((x:any)=>x.doc.url===first.doc.url);
+  const explicitFX=/internacional|exterior|estrangeir|d[oó]lar|usd/i.test(question);
+  const currency=explicitFX?/USD|US\$/i:/R\$|BRL/i;
+  const matching=fees?candidates.filter((x:any)=>currency.test(x.line)):[];
+  const pool=matching.length?matching:candidates;
+  const first=pool[0], selected=pool.filter((x:any)=>x.doc.url===first.doc.url);
   const lines=[...new Set<string>(selected.map((x:any)=>x.line))].slice(0,2);
-  fallback.answer="Na orientação oficial da "+journal+" consta:\n\n"+lines.join("\n\n")+"\n\nConsulte as condições completas: "+first.doc.url;
+  fallback.answer=(fees&&matching.length?"Na tabela em "+(explicitFX?"dólares":"reais")+" da "+journal:"Na orientação oficial da "+journal)+" consta:\n\n"+lines.join("\n\n")+"\n\nConsulte as condições completas: "+first.doc.url;
   fallback.source="journal_policy_excerpt";
  }
  if(!sources.length||!AI)return {...fallback,mode:AI?"no_page":"no_model_key"};
