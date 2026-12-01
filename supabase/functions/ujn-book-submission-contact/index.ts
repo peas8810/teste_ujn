@@ -42,6 +42,8 @@ Deno.serve(async request => {
     (whatsapp.startsWith("+55") && !/^\+55[1-9][0-9]{9,10}$/.test(whatsapp))
   ) return reply(400);
 
+  const accepted = data.accepted_at;
+  if (accepted != null && (typeof accepted !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(accepted) || !Number.isFinite(Date.parse(accepted)) || Date.parse(accepted) < Date.parse(received_at))) return reply(400);
   try {
     const response = await fetch(api + "/rest/v1/ujn_book_submission_contacts?on_conflict=protocol", {
       method: "POST",
@@ -54,7 +56,17 @@ Deno.serve(async request => {
       body: JSON.stringify({ protocol, received_at, author_name, book_title, whatsapp }),
       signal: AbortSignal.timeout(8000),
     });
-    return response.ok ? reply(200, true) : reply(502);
+    if (!response.ok) return reply(502);
+    if (accepted != null) {
+      const updated = await fetch(api + "/rest/v1/ujn_book_submission_contacts?protocol=eq." + protocol + "&accepted_at=is.null", {
+        method: "PATCH",
+        headers: { apikey: serviceKey, authorization: "Bearer " + serviceKey, "content-type": "application/json" },
+        body: JSON.stringify({accepted_at: accepted}),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!updated.ok) return reply(502);
+    }
+    return reply(200, true);
   } catch {
     return reply(502);
   }
