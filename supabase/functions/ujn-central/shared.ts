@@ -239,34 +239,7 @@ async function contextualFallback(message:string,service:string,event:string){
  return {text:v.answer,source:"wa_intelligent_v2_low_risk",intent:v.intent,confidence:v.confidence};
 }
 
-async function approvedEditorialAnswer(question:string){
- const text=question.trim();
- if(text.length<5||text.length>200||/[%,_*()\r\n]/.test(text))return null;
- try{
-  const rows=await api('/rest/v1/ujn_ai_knowledge?select=canonical_answer&area=in.(revistas,submissoes)&quality=eq.APPROVED'+
-   '&approved_at=not.is.null&valid_from=lte.'+esc(new Date().toISOString())+
-   '&or=(valid_until.is.null,valid_until.gt.'+esc(new Date().toISOString())+')&question=ilike.'+esc(text)+'&limit=2');
-  const answer=rows.length===1?rows[0].canonical_answer:null;
-  if(typeof answer!=='string'||!answer.trim()||answer.length>1400||
-    /(?:https?:|www\.|@|pix|boleto|checkout|comprovante|\b\d{3,}\b)/i.test(answer))return null;
-  return answer;
- }catch{return null;}
-}
-
-async function whatsappEditorialStatus(phone:string,journal?:string,submissionId?:string){
- const unavailable={kind:'unavailable'};
- try{
-  const bridge=await rpc('ujn_editorial_bridge_secret',{});
-  if(typeof bridge!=='string'||!/^[a-f0-9]{64}$/.test(bridge))return unavailable;
-  const response=await fetch('https://leytqsyfrmzhectatcqm.supabase.co/functions/v1/ujn-editorial-wa-status',{
-   method:'POST',headers:{'content-type':'application/json','x-ujn-editorial-bridge':bridge},
-   body:JSON.stringify({phone,journal,id:submissionId}),redirect:'error',signal:AbortSignal.timeout(8000)
-  });
-  return response.ok?await response.json():unavailable;
- }catch{return unavailable;}
-}
-
-export async function incoming(contactId:string,service:string,event:string,text:string,userId:string|null,channel:string|null=null,file?:any,verifiedWebhookPhone?:string){
+export async function incoming(contactId:string,service:string,event:string,text:string,userId:string|null,channel:string|null=null,file?:any){
  if(!Object.hasOwn(SERVICES,service))throw Error('Escolha um serviço.');
  const result=await rpc('ujn_ingest',{p_contact:contactId,p_service:service,p_event:event,p_text:file?'Arquivo: '+String(file.name).slice(0,240):text,p_channel:channel});const c=result.conversation;
  if(result.duplicate){if(file&&c.state!=='BOT')await saveFile(c,file,event);return {conversation:c.id,reply:result.reply,duplicate:true};}
@@ -274,17 +247,9 @@ export async function incoming(contactId:string,service:string,event:string,text
  if(c.state!=='BOT'){if(file)await saveFile(c,file,event);return {conversation:c.id,waiting:true};}
  let response;
  let globalMenu;
- try{if(!verifiedWebhookPhone||service!=='revistas')globalMenu=(await api('/rest/v1/ujn_menu_settings?select=body&singleton=eq.true&limit=1'))[0]?.body;}catch{}
- try{response=await serviceTurn(c,{text,file,event,userId},{menu:globalMenu,academy:(uid:string,e:string,i:any)=>processTurn(uid,'ujn:'+e,channel?'whatsapp':'web',i),upload:(f:any)=>saveFile(c,f,event),publicSearch:officialMirrorSearch,privateStatus:verifiedEditorialStatus,editorSearch:editorOjsSearch,contextual:(message:string,serv:string)=>contextualFallback(message,serv,event),approvedEditorialAnswer:verifiedWebhookPhone?approvedEditorialAnswer:undefined,editorialStatus:verifiedWebhookPhone?(journal?:string,id?:string)=>whatsappEditorialStatus(verifiedWebhookPhone,journal,id):undefined});}catch(e){response={text:e.message||'Não foi possível concluir. Tente novamente.',choices:['Continuar','Falar com uma pessoa'],state:c.bot_state,handoff:false,links:[]};}
- const audit=response.intent?{intent:response.intent,result:response.auditResult||'answered',
-  journal_code:response.journal||null,submission_id:response.submissionId||null,escalated:response.handoff}:undefined;
- const saved=await rpc('ujn_bot_reply',{p_id:c.id,p_event:event,p_revision:c.revision,p_text:response.text,p_payload:{text:response.text,choices:response.choices,links:response.links,source:response.source||"legacy_bot",audit},p_state:response.state,p_handoff:response.handoff});
- if(verifiedWebhookPhone&&service==='revistas'&&response.handoff&&saved.ok===true){
-  await api('/rest/v1/ujn_ai_draft_queue','POST',{channel:'whatsapp',source_system:'ujn_whatsapp',
-   source_external_id:event,intent:'editorial_handoff',suggested_reply:response.text,knowledge_ids:[],state:'NEEDS_REVIEW'})
-   .catch(()=>console.error('editorial_review_queue_unavailable'));
- }
- return {conversation:c.id,reply:saved.paused?null:response};
+ try{globalMenu=(await api('/rest/v1/ujn_menu_settings?select=body&singleton=eq.true&limit=1'))[0]?.body;}catch{}
+ try{response=await serviceTurn(c,{text,file,event,userId},{menu:globalMenu,academy:(uid:string,e:string,i:any)=>processTurn(uid,'ujn:'+e,channel?'whatsapp':'web',i),upload:(f:any)=>saveFile(c,f,event),publicSearch:officialMirrorSearch,privateStatus:verifiedEditorialStatus,editorSearch:editorOjsSearch,contextual:(message:string,serv:string)=>contextualFallback(message,serv,event)});}catch(e){response={text:e.message||'Não foi possível concluir. Tente novamente.',choices:['Continuar','Falar com uma pessoa'],state:c.bot_state,handoff:false,links:[]};}
+ const saved=await rpc('ujn_bot_reply',{p_id:c.id,p_event:event,p_revision:c.revision,p_text:response.text,p_payload:{text:response.text,choices:response.choices,links:response.links,source:response.source||"legacy_bot"},p_state:response.state,p_handoff:response.handoff});return {conversation:c.id,reply:saved.paused?null:response};
 }
 export async function dispatch(outboxId:string,claim='ujn_outbox_claim'){
  const o=await rpc(claim,{p_id:id(outboxId)});if(!o)return {state:'UNCHANGED'};

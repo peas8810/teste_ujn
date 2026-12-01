@@ -59,10 +59,7 @@ Deno.serve(async req=>{
   if(!allowed.length)throw Error('Acesso restrito.');
   const rows=await api('/rest/v1/ujn_conversations?select=id,service_id,state,updated_at&service_id=in.('+allowed.join(',')+')&limit=500');
   const count=(k:string,v:string)=>rows.filter((c:any)=>c[k]===v).length;
-  const editorial = allowed.includes('revistas')
-   ? await api('/rest/v1/ujn_wa_editorial_outcomes_v?select=*').then((items:any[])=>items[0]||null).catch(()=>null)
-   : null;
-  return out({editorial,counts:{conversations:rows.length,waiting:count('state','WAITING'),human:count('state','HUMAN'),bot:count('state','BOT'),closed:count('state','CLOSED')},
+  return out({counts:{conversations:rows.length,waiting:count('state','WAITING'),human:count('state','HUMAN'),bot:count('state','BOT'),closed:count('state','CLOSED')},
     by_service:Object.fromEntries(allowed.map((x:string)=>[x,rows.filter((c:any)=>c.service_id===x).length])),snapshot_at:new Date().toISOString()});
  }
  if(b.action==='detail'){

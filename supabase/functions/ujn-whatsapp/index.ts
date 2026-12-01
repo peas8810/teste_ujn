@@ -1,6 +1,5 @@
 import {api,rpc,hash,boundedBytes,contact,incoming,flush,esc,id} from '../ujn-central/shared.ts';
 import {resolveService} from '../ujn-central/engine.mjs';
-import {editorialQuestion} from '../ujn-central/editorial.mjs';
 export async function signature(body:string,header:string|null,secret:string){if(!secret||!/^sha256=[a-f0-9]{64}$/.test(header||''))return false;const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);const bytes=new Uint8Array(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(body)));let diff=0;for(let i=0;i<32;i++)diff|=bytes[i]^parseInt(header!.slice(7+i*2,9+i*2),16);return diff===0;}
 Deno.serve(async req=>{
  const reply=(v:string,status=200)=>new Response(v,{status});const url=new URL(req.url);let cfg;
@@ -184,21 +183,15 @@ Deno.serve(async req=>{
  // A IA de consulta contextual atende SOMENTE o serviço 5 após o menu.
  const menuChoice=/^[1-7]$/.test(t);
  const navigation=/^(?:menu|inicio|início|trocar serviço|trocar servico|voltar ao menu|voltar|oi|ola|olá|bom dia|boa tarde|boa noite|teste|revistas|academy|articlegenius|article genius|submissão de artigos|informações e atendimento|editora|plagia)$/i.test(t);
- const noNavigation=!menuChoice&&!navigation;
- const topic=noNavigation?editorialQuestion(t):null;
- const directEditorial=topic?.intent && (
-   (!service&&topic.intent==='human') ||
-   (topic.intent!=='human'&&(topic.journal||topic.existing||['fees','review','submission','status'].includes(topic.intent))));
- if(noNavigation&&(service==='revistas'||service==='suporte'||(!service&&directEditorial))){
-   const activeFilter=service==='revistas'?'&or=(state.eq.HUMAN,and(state.eq.WAITING,service_id.eq.revistas))':'&state=eq.HUMAN';
-   const active=(await api('/rest/v1/ujn_conversations?select=service_id&contact_id=eq.'+cid+activeFilter+'&order=updated_at.desc&limit=1'))[0];
-   if(active){
-     await rpc('ujn_ingest',{p_contact:cid,p_service:active.service_id,p_event:event,p_text:t,p_channel:cfg.id});
+ const editorialRoute=service==="suporte" && !menuChoice && !navigation;
+ if(editorialRoute){
+   // Respeitar qualquer atendimento humano já assumido pelo operador.
+   const activeHuman=await api('/rest/v1/ujn_conversations?select=id&contact_id=eq.'+cid+'&state=eq.HUMAN&limit=1');
+   if(activeHuman.length){
+     const humanService=(await api('/rest/v1/ujn_conversations?select=service_id&id=eq.'+activeHuman[0].id+'&limit=1'))[0]?.service_id||"suporte";
+     const keep=await rpc('ujn_ingest',{p_contact:cid,p_service:humanService,p_event:event,p_text:t,p_channel:cfg.id});
      continue;
    }
- }
- const editorialRoute=service==="suporte" && noNavigation && !directEditorial;
- if(editorialRoute){
    const canonicalService="suporte";
    try{
      const result=await rpc('ujn_ingest',{p_contact:cid,p_service:"suporte",p_event:event,p_text:t,p_channel:cfg.id});
@@ -291,15 +284,11 @@ Deno.serve(async req=>{
    service=selected;
    await api('/rest/v1/ujn_contacts?id=eq.'+cid,'PATCH',{current_service:service});
  }
- if(directEditorial&&(!service||service==='suporte')){
-   service='revistas';
-   await api('/rest/v1/ujn_contacts?id=eq.'+cid,'PATCH',{current_service:service});
- }
  if(!service){await send(m.from,await getMenu(),event);continue;}
  let file;const media=m.document||m.image;if(media?.id){if(!/^\d+$/.test(media.id))throw Error('Invalid media');file={name:media.filename||'foto.jpg',bytes:async()=>{const r=await fetch(graph+'/'+media.id,{headers:{authorization:'Bearer '+secrets.token},signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error('Reenvie o arquivo.');const d=await r.json(),location=new URL(d.url);if(location.protocol!=='https:'||!(location.hostname.endsWith('.fbsbx.com')||location.hostname==='lookaside.facebook.com')||Number(d.file_size)>10485760)throw Error('Arquivo inválido ou maior que 10 MB.');return boundedBytes(await fetch(location,{headers:{authorization:'Bearer '+secrets.token},redirect:'error',signal:AbortSignal.timeout(20000)}));}};}
  if(!file&&!text){await send(m.from,'Envie texto, PDF, DOCX, JPG ou PNG de até 10 MB. Áudios ainda não são transcritos.',event);continue;}
  const directText=selected==='revistas'?'REVISTAS':selected==='academy'?'Iniciar':selected==='editora'||selected==='plagia'?text:selected?'Informações':text;
- const result=await incoming(cid,service,event,directText,bound?.user_id||null,cfg.id,file,'+'+m.from);await flush(result.conversation);
+ const result=await incoming(cid,service,event,directText,bound?.user_id||null,cfg.id,file);await flush(result.conversation);
  }
  }
  return reply('OK');
