@@ -35,6 +35,22 @@ Deno.serve(async req=>{
  for(const entry of payload.entry||[])for(const change of entry.changes||[]){const v=change.value||{};if(v.metadata?.phone_number_id!==cfg.phone_number_id)continue;
  for(const s of v.statuses||[])if(s.status==='failed')await api('/rest/v1/ujn_outbox?provider_id=eq.'+esc(s.id),'PATCH',{state:'FAILED',error:'A Meta informou falha de entrega.'});
 
+
+ // Record Academy deliveries from the same signed Meta callback used by the central.
+ if(Array.isArray(v.statuses)){
+  const receipts=v.statuses.filter((receipt:any)=>
+   receipt && ['delivered','read','failed'].includes(receipt.status) &&
+   typeof receipt.id==='string' && /^wamid\.[A-Za-z0-9._=+\/-]{1,240}$/.test(receipt.id));
+  for(let offset=0;offset<receipts.length;offset+=10){
+   await Promise.all(receipts.slice(offset,offset+10).map((receipt:any)=>
+    rpc('academy_record_whatsapp_receipt',{
+     p_provider_id:receipt.id,
+     p_state:receipt.status,
+     p_error:receipt.status==='failed'?'Falha informada pela Meta':null
+    })));
+  }
+ }
+
  // Persist real WhatsApp marketing delivery/read/failure receipts in the marketing ledger.
  if(Array.isArray(v.statuses)){
   for(const receipt of v.statuses.slice(0,25)){
