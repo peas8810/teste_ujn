@@ -220,6 +220,14 @@ Deno.serve(async req=>{
      if(result.duplicate)continue;
      if(thread.state!=="BOT")continue;
      let answer="",handoff=false,source="ujn_ai_agent",audit:any={intent:"unknown",confidence:"low",decision:"unavailable",verification:"not_verified",tools_used:[],checked_at:null};
+     const nextState={...thread.bot_state};
+     const named=t.toUpperCase().match(/\b(REMUNOM|RJNM|RSV|JIRRS|NEXUS)\b/)?.[1];
+     if(named)nextState.supportJournal=named;
+     const continuation=named && t.trim().toUpperCase()===named && nextState.pendingPolicy;
+     const clarified=!!nextState.pendingDetail;
+     const question=continuation?String(nextState.pendingPolicy).slice(0,1450):clarified?String(nextState.pendingDetail).slice(0,650)+" — "+t.slice(0,820):t.slice(0,1500);
+     delete nextState.pendingDetail;
+     delete nextState.pendingPolicy;
      const humanRequested=/^falar com (?:a equipe|uma pessoa)$/i.test(t);
      if(humanRequested){
        answer="Sua conversa entrou na fila da equipe. Você pode continuar enviando informações por aqui.";
@@ -230,13 +238,19 @@ Deno.serve(async req=>{
      }else try{
        const bridge=await rpc('ujn_editorial_bridge_secret',{});
        if(typeof bridge!=="string"||!/^[a-f0-9]{64}$/.test(bridge))throw Error("EDITORIAL_BRIDGE_MISSING");
+       const now=esc(new Date().toISOString());
+       const terms=[...new Set(question.toLowerCase().match(/[a-zà-ú]{4,}/g)||[])].filter(w=>!["como","para","qual","quais","sobre","revista"].includes(w));
+       const rows=terms.length?await api('/rest/v1/ujn_ai_knowledge?select=question,canonical_answer&quality=eq.APPROVED&and=(or(valid_from.is.null,valid_from.lte.'+now+'),or(valid_until.is.null,valid_until.gt.'+now+'))&or=('+terms.slice(0,4).map(w=>'question.ilike.*'+esc(w)+'*').join(',')+')&limit=4').catch(()=>[]):[];
+       const approved=rows.map((x:any)=>({question:String(x.question).slice(0,350),answer:String(x.canonical_answer).slice(0,1100)}));
        const response=await fetch('https://leytqsyfrmzhectatcqm.supabase.co/functions/v1/ujn-wa-ai-agent-v1',{
          method:'POST',headers:{'content-type':'application/json','x-ujn-editorial-bridge':bridge},
-         body:JSON.stringify({action:'dry_run',phone:'+'+m.from,body:t==="1"?"Desejo atendimento sobre revistas científicas.":t}),
+         body:JSON.stringify({action:'dry_run',phone:'+'+m.from,body:question,journal_hint:nextState.supportJournal,clarified,approved}),
          redirect:'error',signal:AbortSignal.timeout(26000)
        });
        const data=await response.json().catch(()=>({}));
        if(!response.ok||data.ok!==true||typeof data.answer!=="string"||!data.answer.trim())throw Error("EDITORIAL_AI_NOT_READY");
+       if(data.evidence?.decision==="ask_support_detail")nextState.pendingDetail=question;
+       if(data.evidence?.decision==="ask_policy_journal")nextState.pendingPolicy=question;
        answer=data.answer.trim().slice(0,2800);
        handoff=data.escalate===true;
        source=String(data.evidence?.source||"ujn_ai_agent").slice(0,70);
@@ -268,7 +282,7 @@ Deno.serve(async req=>{
        p_id:thread.id,p_event:event,p_revision:thread.revision,p_text:answer,
        p_payload:{text:answer,choices:handoff?[]:['5 — Outra dúvida','Falar com a equipe','MENU'],links:[],
         whatsapp_navigation:handoff?undefined:'supportAnswer',source:"brain_ujn_editorial_ai",evidence:source,audit:{...audit,escalated:handoff}},
-       p_state:thread.bot_state||{},p_handoff:handoff
+       p_state:nextState,p_handoff:handoff
      });
      if(handoff){
        await api('/rest/v1/ujn_ai_draft_queue','POST',{
@@ -307,6 +321,7 @@ Deno.serve(async req=>{
    if(a.step!==null&&a.step!==undefined)inForm=true;
    if(Array.isArray(a.list)&&a.list.length>0)inForm=true;
  }
+ const previousService=service;
  const selected=!inForm?resolveService(t):null;
  if(selected){
    service=selected;
@@ -316,7 +331,12 @@ Deno.serve(async req=>{
  let file;const media=m.document||m.image;if(media?.id){if(!/^\d+$/.test(media.id))throw Error('Invalid media');file={name:media.filename||'foto.jpg',bytes:async()=>{const r=await fetch(graph+'/'+media.id,{headers:{authorization:'Bearer '+secrets.token},signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error('Reenvie o arquivo.');const d=await r.json(),location=new URL(d.url);if(location.protocol!=='https:'||!(location.hostname.endsWith('.fbsbx.com')||location.hostname==='lookaside.facebook.com')||Number(d.file_size)>10485760)throw Error('Arquivo inválido ou maior que 10 MB.');return boundedBytes(await fetch(location,{headers:{authorization:'Bearer '+secrets.token},redirect:'error',signal:AbortSignal.timeout(20000)}));}};}
  if(!file&&!text){await send(m.from,'Envie texto, PDF, DOCX, JPG ou PNG de até 10 MB. Áudios ainda não são transcritos.',event);continue;}
  const directText=selected==='revistas'?'REVISTAS':selected==='academy'?'Iniciar':selected==='editora'||selected==='plagia'?text:selected?'Informações':text;
- const result=await incoming(cid,service,event,directText,bound?.user_id||null,cfg.id,file);await flush(result.conversation);
+ let supportEntry;
+ if(selected==="suporte"){
+   const rows=previousService==="revistas"?await api('/rest/v1/ujn_conversations?select=bot_state&contact_id=eq.'+cid+'&service_id=eq.revistas&order=created_at.desc&limit=1').catch(()=>[]):[];
+   supportEntry={journal:rows[0]?.bot_state?.journal||null,reset:previousService!=="suporte"};
+ }
+ const result=await incoming(cid,service,event,directText,bound?.user_id||null,cfg.id,file,supportEntry);await flush(result.conversation);
  }
  }
  return reply('OK');

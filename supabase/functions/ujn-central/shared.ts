@@ -240,12 +240,18 @@ async function contextualFallback(message:string,service:string,event:string){
  return {text:v.answer,source:"wa_intelligent_v2_low_risk",intent:v.intent,confidence:v.confidence};
 }
 
-export async function incoming(contactId:string,service:string,event:string,text:string,userId:string|null,channel:string|null=null,file?:any){
+export async function incoming(contactId:string,service:string,event:string,text:string,userId:string|null,channel:string|null=null,file?:any,supportEntry?:{journal:string|null,reset:boolean}){
  if(!Object.hasOwn(SERVICES,service))throw Error('Escolha um serviço.');
  const result=await rpc('ujn_ingest',{p_contact:contactId,p_service:service,p_event:event,p_text:file?'Arquivo: '+String(file.name).slice(0,240):text,p_channel:channel});const c=result.conversation;
  if(result.duplicate){if(file&&c.state!=='BOT')await saveFile(c,file,event);return {conversation:c.id,reply:result.reply,duplicate:true};}
  // Files addressed to a human are retained in the same private conversation.
  if(c.state!=='BOT'){if(file)await saveFile(c,file,event);return {conversation:c.id,waiting:true};}
+ if(service==="suporte" && supportEntry){
+  c.bot_state={...c.bot_state};
+  delete c.bot_state.pendingPolicy;
+  delete c.bot_state.pendingDetail;
+  if(supportEntry.reset)c.bot_state.supportJournal=supportEntry.journal;
+ }
  let response;
  let globalMenu;
  try{globalMenu=(await api('/rest/v1/ujn_menu_settings?select=body&singleton=eq.true&limit=1'))[0]?.body;}catch{}
