@@ -8,7 +8,7 @@ const actions = {
   service5: {title: 'Informações e ajuda', command: '5', sector: true},
   service6: {title: '6. Editora — Livros', command: '6', sector: true},
   service7: {title: '7. PlagIA', command: '7', sector: true},
-  menu: {title: 'Menu principal', command: 'MENU'},
+  menu: {title: 'Voltar ao início', command: 'MENU'},
   remunom: {title: 'REMUNOM', command: 'REMUNOM', editorial: true},
   jirrs: {title: 'JIRRS', command: 'JIRRS', editorial: true},
   nexus: {title: 'NEXUS', command: 'NEXUS', editorial: true},
@@ -33,15 +33,16 @@ export const menuGroups = {
 };
 
 const navigation = {
+  returnHome: {items: ['menu']},
   home: {items: ['articles', 'certificates', 'service5']},
   articles: {items: ['service1', 'service3', 'service4', 'menu'], list: 'Ver opções'},
   certificates: {items: ['service2', 'service6', 'service7', 'menu'], list: 'Ver opções'},
-  journals: {items: ['remunom', 'jirrs', 'nexus', 'rsv', 'rjnm'], list: 'Escolher revista'},
+  journals: {items: ['remunom', 'jirrs', 'nexus', 'rsv', 'rjnm', 'menu'], list: 'Escolher revista'},
   journal: {items: ['search', 'declarations', 'moreOptions']},
-  journalOptions: {items: ['submit', 'rules', 'journals', 'ask', 'human'], list: 'Ver opções'},
+  journalOptions: {items: ['submit', 'rules', 'journals', 'ask', 'human', 'menu'], list: 'Ver opções'},
   search: {items: ['journals', 'ask', 'human']},
   supportAnswer: {items: ['askAgain', 'human', 'menu']},
-  result: {items: ['newSearch', 'journals']},
+  result: {items: ['newSearch', 'journals', 'menu']},
   resultMore: {items: ['moreResults', 'newSearch', 'journals']},
 };
 
@@ -62,11 +63,15 @@ export function interactiveNavigation(name, text) {
   const action = list
     ? {button: list, sections: [{rows: options}]}
     : {buttons: options.map(reply => ({type: 'reply', reply}))};
-  return {type: 'interactive', interactive: {type: list ? 'list' : 'button', body: {text}, action}};
+  const footer = name !== 'home' && !items.includes('menu')
+    ? {footer: {text: 'Para voltar ao início, digite MENU.'}} : {};
+  return {type: 'interactive', interactive: {...footer, type: list ? 'list' : 'button', body: {text}, action}};
 }
 
 export async function sendNavigationMessage(send, record, text, name, interactiveText = text) {
-  const plain = {type: 'text', text: {body: text.slice(0, 4096), preview_url: false}};
+  const hint = '\n\nPara voltar ao início, digite MENU.';
+  const fallback = name && name !== 'home' && !/digite [*]?menu/i.test(text) && text.length + hint.length <= 4096 ? text + hint : text;
+  const plain = {type: 'text', text: {body: fallback.slice(0, 4096), preview_url: false}};
   const compact = interactiveNavigation(name, interactiveText);
   const response = compact ? await send(compact) : await send(plain);
   // A rejected request can be retried as text. A transport failure may already have sent a message.

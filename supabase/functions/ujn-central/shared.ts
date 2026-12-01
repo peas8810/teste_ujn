@@ -256,7 +256,7 @@ export async function incoming(contactId:string,service:string,event:string,text
  let globalMenu;
  try{globalMenu=(await api('/rest/v1/ujn_menu_settings?select=body&singleton=eq.true&limit=1'))[0]?.body;}catch{}
  try{response=await serviceTurn(c,{text,file,event,userId},{menu:globalMenu,academy:(uid:string,e:string,i:any)=>processTurn(uid,'ujn:'+e,channel?'whatsapp':'web',i),upload:(f:any)=>saveFile(c,f,event),publicSearch:officialMirrorSearch,privateStatus:verifiedEditorialStatus,editorSearch:editorOjsSearch,contextual:(message:string,serv:string)=>contextualFallback(message,serv,event)});}catch(e){response={text:e.message||'Não foi possível concluir. Tente novamente.',choices:['Continuar','Falar com uma pessoa'],state:c.bot_state,handoff:false,links:[]};}
- const saved=await rpc('ujn_bot_reply',{p_id:c.id,p_event:event,p_revision:c.revision,p_text:response.text,p_payload:{text:response.text,choices:response.choices,links:response.links,source:response.source||"legacy_bot",whatsapp_navigation:channel?response.whatsappNavigation:undefined},p_state:response.state,p_handoff:response.handoff});return {conversation:c.id,reply:saved.paused?null:response};
+ const saved=await rpc('ujn_bot_reply',{p_id:c.id,p_event:event,p_revision:c.revision,p_text:response.text,p_payload:{text:response.text,choices:response.choices,links:response.links,source:response.source||"legacy_bot",whatsapp_navigation:channel&&!response.handoff?(response.whatsappNavigation||"returnHome"):undefined},p_state:response.state,p_handoff:response.handoff});return {conversation:c.id,reply:saved.paused?null:response};
 }
 export async function dispatch(outboxId:string,claim='ujn_outbox_claim'){
  const o=await rpc(claim,{p_id:id(outboxId)});if(!o)return {state:'UNCHANGED'};
@@ -277,7 +277,7 @@ export async function dispatch(outboxId:string,claim='ujn_outbox_claim'){
   const data=await response.json();
   if(!response.ok||!data.messages?.[0]?.id)throw Error('A Meta não confirmou o envio');
   await api('/rest/v1/ujn_outbox?id=eq.'+o.id,'PATCH',{state:'SENT',provider_id:data.messages[0].id,lease_until:null,error:null});
- },body,m.payload?.whatsapp_navigation,interactiveText);
+ },body,m.payload?.whatsapp_navigation,m.payload?.whatsapp_navigation==="returnHome"?body:interactiveText);
  return {state:'SENT'};
  }catch(e){await api('/rest/v1/ujn_outbox?id=eq.'+o.id,'PATCH',{state:'FAILED',lease_until:null,error:String(e.message).slice(0,200)});return {state:'FAILED'};}
 }

@@ -175,7 +175,7 @@ Deno.serve(async req=>{
   await send(m.from,'Para usar esta opção, escolha primeiro *1. Revistas*.\n\n'+await getMenu(),event,'home');
   continue;
  }
- const t=text.trim();
+ const t=/^(?:voltar ao in[ií]cio|menu principal)$/i.test(text.trim())?'MENU':text.trim();
  // WhatsApp Inteligente 2.0: 10% shadow pilot on real conversations.
  // NO WhatsApp transmission, no state changes, and no bridge between personal datasets.
  // Operational commands and the existing bot remain authoritative.

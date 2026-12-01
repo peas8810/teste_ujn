@@ -16,7 +16,7 @@ test('menu buttons and lists use stable IDs and fit the WhatsApp limits', () => 
   assert.equal(option('service6','list_reply').command, '6');
   assert.equal(option('service7','list_reply').command, '7');
   const rows = interactiveNavigation('journals', 'Revistas').interactive.action.sections[0].rows;
-  assert.equal(rows.length, 5);
+  assert.equal(rows.length, 6);
   assert.ok(rows.every(x => x.title.length <= 24));
   assert.equal(option('rsv','list_reply').command, 'RSV');
   assert.equal(option('unknown','list_reply'), null);
@@ -57,7 +57,7 @@ test('long results remain intact and controls are sent after recording the main 
     calls.push(request);
     return new Response('{}');
   }, async () => { calls.push('recorded'); }, text, 'resultMore');
-  assert.equal(calls[0].text.body,text);
+  assert.equal(calls[0].text.body,text+'\n\nPara voltar ao início, digite MENU.');
   assert.equal(calls[1],'recorded');
   assert.equal(calls[2].interactive.action.buttons[0].reply.title,'Ver mais');
 });
@@ -76,15 +76,24 @@ test('asking a question precedes human support and uses service five', async () 
   const titles = search.action.buttons.map(x => x.reply.title);
   assert.deepEqual(titles, ['Trocar revista', 'Digite sua dúvida', 'Falar com a equipe']);
   const more = interactiveNavigation('journalOptions', 'Mais opções').interactive;
-  assert.deepEqual(more.action.sections[0].rows.slice(-2).map(x => x.title), ['Digite sua dúvida', 'Falar com a equipe']);
+  assert.deepEqual(more.action.sections[0].rows.slice(-3, -1).map(x => x.title), ['Digite sua dúvida', 'Falar com a equipe']);
   assert.equal(option('ask', 'list_reply').command, '5');
   assert.equal(option('ask').sector, true);
   const entry = await serviceTurn({service_id:'suporte',flow_snapshot:{}},{text:'Informações'},{});
   assert.match(entry.text, /Digite sua dúvida/);
   assert.equal(entry.handoff,false);
   const answer = interactiveNavigation('supportAnswer', 'Informação encontrada').interactive;
-  assert.deepEqual(answer.action.buttons.map(x => x.reply.title), ['Outra dúvida', 'Falar com a equipe', 'Menu principal']);
+  assert.deepEqual(answer.action.buttons.map(x => x.reply.title), ['Outra dúvida', 'Falar com a equipe', 'Voltar ao início']);
   assert.equal(option('askAgain').command,'5');
   assert.equal(option('human').command,'FALAR COM A EQUIPE');
   assert.equal(option('human').editorial,undefined);
+});
+
+test('each submenu offers a path home while preserving its shortcuts', () => {
+  for (const name of ['articles','certificates','journals','journal','journalOptions','search','result','resultMore','supportAnswer','returnHome']) {
+    const msg = interactiveNavigation(name,'Opções').interactive;
+    const rows = msg.action.sections?.[0].rows || msg.action.buttons.map(x=>x.reply);
+    assert.ok(rows.some(x=>x.id==='ujn_nav:menu') || msg.footer?.text.includes('MENU'), name);
+  }
+  assert.equal(option('menu').command, 'MENU');
 });
