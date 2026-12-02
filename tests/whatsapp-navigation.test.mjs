@@ -123,3 +123,13 @@ test('each verified manuscript has its own title and selection',async()=>{
   const denied=await myArticles('+12025550198','MEU ARTIGO REMUNOM #9999',db,()=>{throw Error('unauthorized lookup')});
   assert.match(denied.answer,/Não há vínculo/);
 });
+
+test('welcome and group lists describe the destinations shown on WhatsApp', async () => {
+  const {homeMenu}=await import('../supabase/functions/ujn-central/whatsapp-navigation.mjs');
+  const home=interactiveNavigation('home',homeMenu).interactive;
+  for(const {reply} of home.action.buttons) assert.ok(home.body.text.includes('*'+reply.title+'*'));
+  for(const group of ['articles','certificates']){
+    const rows=interactiveNavigation(group,menuGroups[group]).interactive.action.sections[0].rows;
+    for(const row of rows.filter(row=>row.id!=='ujn_nav:menu')) assert.ok(row.description?.length>0 && row.description.length<=72);
+  }
+});

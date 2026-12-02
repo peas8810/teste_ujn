@@ -1,16 +1,16 @@
 const actions = {
-  mine: {title: 'Meus artigos', command: 'MEUS ARTIGOS'},
+  mine: {description: 'Veja os artigos vinculados a este WhatsApp e consulte o andamento.', title: 'Meus artigos', command: 'MEUS ARTIGOS'},
   yes: {title: 'Sim', command: 'SIM'},
   again: {title: 'Ainda tenho dúvida', command: 'AINDA TENHO DÚVIDA'},
   articles: {title: 'Artigos e revistas', group: 'articles'},
   certificates: {title: 'Certificados/Livros', group: 'certificates'},
-  service1: {title: '1. Revistas', command: '1', sector: true},
-  service2: {title: '2. Academy', command: '2', sector: true},
-  service3: {title: '3. ArticleGenius', command: '3', sector: true},
-  service4: {title: '4. Submeter artigo', command: '4', sector: true},
+  service1: {description: 'Busque artigos nas cinco revistas e consulte declarações e normas.', title: '1. Revistas', command: '1', sector: true},
+  service2: {description: 'Consulte certificados, pedidos, documentos e pagamentos.', title: '2. Academy', command: '2', sector: true},
+  service3: {description: 'Acesse o apoio à escrita e à revisão científica.', title: '3. ArticleGenius', command: '3', sector: true},
+  service4: {description: 'Envie um novo manuscrito pelo ArticleRun.', title: '4. Submeter artigo', command: '4', sector: true},
   service5: {title: 'Informações e ajuda', command: '5', sector: true},
-  service6: {title: '6. Editora — Livros', command: '6', sector: true},
-  service7: {title: '7. PlagIA', command: '7', sector: true},
+  service6: {description: 'Veja o catálogo e envie uma proposta de livro ou e-book.', title: '6. Editora — Livros', command: '6', sector: true},
+  service7: {description: 'Analise a similaridade de um texto e consulte seu relatório.', title: '7. PlagIA', command: '7', sector: true},
   menu: {title: 'Voltar ao início', command: 'MENU'},
   remunom: {title: 'REMUNOM', command: 'REMUNOM', editorial: true},
   jirrs: {title: 'JIRRS', command: 'JIRRS', editorial: true},
@@ -30,9 +30,23 @@ const actions = {
   moreResults: {title: 'Ver mais', command: 'MAIS', editorial: true},
 };
 
+export const homeMenu = `*Central de Atendimento da Editora UJN*
+Como podemos ajudar? Escolha uma área abaixo.
+
+*Artigos e revistas*
+Acompanhe seus artigos, consulte normas e declarações (1), revise um texto no ArticleGenius (3) ou envie um manuscrito pelo ArticleRun (4).
+
+*Certificados/Livros*
+Consulte certificados e pedidos no Academy (2), publique um livro pela Editora UJN (6) ou verifique a similaridade de um texto no PlagIA (7).
+
+*Informações e ajuda*
+Escreva sua dúvida para a IA ou peça atendimento da equipe (5).
+
+Você também pode digitar o número do serviço. Para voltar ao início, digite MENU.`;
+
 export const menuGroups = {
-  articles: '*Artigos e revistas*\n\n1. Revistas\n3. ArticleGenius — escrita e revisão\n4. Submeter artigo pelo ArticleRun\n\nPara ver suas submissões vinculadas, digite MEUS ARTIGOS. Toque em uma opção ou digite o número.',
-  certificates: '*Certificados e Livros*\n\n2. Academy — certificados\n6. Editora — publicação de livro\n7. PlagIA — similaridade e relatórios\n\nToque em uma opção ou digite o número.',
+  articles: '*Artigos e revistas*\n\nMeus artigos — acompanhe os manuscritos vinculados a este WhatsApp.\n1. Revistas — busque artigos, declarações e normas.\n3. ArticleGenius — escrita e revisão científica.\n4. ArticleRun — envie um novo manuscrito.\n\nToque em Ver opções ou digite MEUS ARTIGOS ou o número do serviço.',
+  certificates: '*Certificados e Livros*\n\n2. Academy — certificados, pedidos, documentos e pagamentos.\n6. Editora UJN — catálogo e propostas de livros e e-books.\n7. PlagIA — análise de similaridade e relatórios.\n\nToque em Ver opções ou digite o número do serviço.',
 };
 
 const navigation = {
@@ -75,7 +89,7 @@ export function interactiveNavigation(name, text) {
   }
   if (typeof name!=='string' || !Object.hasOwn(navigation, name) || !text.trim() || text.length > 1024) return null;
   const {items, list} = navigation[name];
-  const options = items.map(key => ({id: prefix + key, title: actions[key].title}));
+  const options = items.map(key => ({id: prefix + key, title: actions[key].title, ...(list && actions[key].description ? {description: actions[key].description} : {})}));
   const action = list
     ? {button: list, sections: [{rows: options}]}
     : {buttons: options.map(reply => ({type: 'reply', reply}))};

@@ -1,6 +1,6 @@
 import {api,rpc,hash,boundedBytes,contact,incoming,flush,esc,id} from '../ujn-central/shared.ts';
 import {resolveService} from '../ujn-central/engine.mjs';
-import {menuGroups,navigationSelection,sendNavigationMessage} from '../ujn-central/whatsapp-navigation.mjs';
+import {homeMenu,menuGroups,navigationSelection,sendNavigationMessage} from '../ujn-central/whatsapp-navigation.mjs';
 export async function signature(body:string,header:string|null,secret:string){if(!secret||!/^sha256=[a-f0-9]{64}$/.test(header||''))return false;const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);const bytes=new Uint8Array(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(body)));let diff=0;for(let i=0;i<32;i++)diff|=bytes[i]^parseInt(header!.slice(7+i*2,9+i*2),16);return diff===0;}
 Deno.serve(async req=>{
  const reply=(v:string,status=200)=>new Response(v,{status});const url=new URL(req.url);let cfg;
@@ -26,19 +26,7 @@ Deno.serve(async req=>{
    },text,navigation);
   }catch(e){await api('/rest/v1/academy_chat_deliveries?id=eq.'+esc(event),'PATCH',{lease_until:new Date(0).toISOString()});throw e;}
  };
- const fallbackMenu=[
- 'Olá! Bem-vindo(a) à *Editora UJN*!',
- 'Escolha uma opção:',
- '1. Revistas — artigos e acompanhamento',
- '2. Academy — certificados e pagamentos',
- '3. ArticleGenius — escrita e revisão',
- '4. Submissões pelo celular — ArticleRun',
- '5. Informações e atendimento',
- '6. Editora — Publicação de Livro',
- '7. PlagIA — análise de similaridade e relatórios',
- 'Digite MENU para voltar ao início.'
- ].join('\n');
- const getMenu=async()=>{try{const rows=await api('/rest/v1/ujn_menu_settings?select=body&singleton=eq.true&limit=1');return rows[0]?.body||fallbackMenu;}catch{return fallbackMenu;}};
+ const getMenu=async()=>{try{const rows=await api('/rest/v1/ujn_menu_settings?select=body&singleton=eq.true&limit=1');return rows[0]?.body||homeMenu;}catch{return homeMenu;}};
 
  try{
  for(const entry of payload.entry||[])for(const change of entry.changes||[]){const v=change.value||{};if(v.metadata?.phone_number_id!==cfg.phone_number_id)continue;
