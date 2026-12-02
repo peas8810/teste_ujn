@@ -33,7 +33,9 @@ Deno.serve(async (request) => {
     });
     if (access.status === 401 || access.status === 403) return reply({ error: 'unauthorized' }, 401);
     if (!access.ok) return reply({ error: 'unavailable' }, 503);
-    if ((await access.json()).superuser !== true) return reply({ error: 'admin_required' }, 403);
+    const grant=await access.json();
+    const exact=new URL(request.url).searchParams.has('phone');
+    if (grant.superuser!==true && !(exact && grant.allowed?.includes('plagia'))) return reply({ error:'admin_required' },403);
 
     const params = new URLSearchParams({
       select: 'email,phone_e164,updated_at',
@@ -41,6 +43,13 @@ Deno.serve(async (request) => {
       offset,
       limit: '51',
     });
+    const phone = new URL(request.url).searchParams.get('phone');
+    if (phone !== null) {
+      if (!/^\+[1-9]\d{7,14}$/.test(phone)) return reply({error:'invalid_phone'},422);
+      params.set('select','phone_e164');
+      params.set('phone_e164','eq.'+phone);
+      params.set('limit','1');
+    }
     const result = await fetch(databaseUrl + '/rest/v1/ujn_plagia_contacts?' + params, {
       headers: { apikey: serviceKey, authorization: 'Bearer ' + serviceKey },
       redirect: 'error',

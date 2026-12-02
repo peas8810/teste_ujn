@@ -159,6 +159,7 @@ Deno.serve(async req=>{
  if(/^desconectar$/i.test(text.trim())){if(bound)await api('/rest/v1/academy_chat_links?user_id=eq.'+bound.user_id,'DELETE');await send(m.from,'Conta desconectada. Seus pedidos continuam no site.',event);continue;}
  if(bound){const a=await api('/auth/v1/admin/users/'+bound.user_id);if(!a?.id||a.deleted_at||(a.banned_until&&Date.parse(a.banned_until)>Date.now()))throw Error('Invalid account');}
  const cid=await contact(bound?.user_id||null,m.from),c=(await api('/rest/v1/ujn_contacts?select=current_service&id=eq.'+cid))[0];let service=c.current_service;
+ if(m.type==='text' && text.trim() && await rpc('ujn_route_operator_reply',{p_contact:cid,p_channel:cfg.id,p_event:event,p_text:text,p_reference:m.context?.id||null}))continue;
  if(selection?.editorial&&service!=='revistas'){
   await send(m.from,'Para usar esta opção, escolha primeiro *1. Revistas*.\n\n'+await getMenu(),event,'home');
   continue;

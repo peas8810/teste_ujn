@@ -954,6 +954,14 @@ body > .maildesk-jump-nav .btn:hover{background:#dff4f1;border-color:#66b9b0}
   <p class="hint" id="editorialManualStatus" role="status"></p>
  </div>
  <h3>Conversa da Central UJN</h3><label id="editorialServiceSectorLabel" hidden>Serviço <select id="editorialServiceSector"></select></label><p class="hint" id="editorialServiceWindow"></p>
+ <div id="operatorInviteBox" hidden>
+ <h4>Iniciar atendimento pelo WhatsApp</h4>
+ <p id="operatorInvitePreview" class="hint"></p>
+ <label for="operatorInviteEvidence">Onde o contato solicitou este retorno pelo WhatsApp?</label>
+ <input id="operatorInviteEvidence" maxlength="350" placeholder="Ex.: pedido de suporte por e-mail, protocolo…">
+ <button type="button" class="btn primary" id="operatorInviteSend" disabled>Enviar modelo de atendimento</button>
+ <p id="operatorInviteStatus" role="status"></p>
+ </div>
  <div id="editorialChatMessages" style="max-height:370px;overflow:auto;border:1px solid var(--border);border-radius:10px;padding:12px"></div>
  <div class="actions" style="margin-top:12px"><button class="btn small" id="editorialClaimChat">Assumir atendimento</button><button class="btn small" id="editorialRefreshChat">Atualizar conversa</button></div>
  <label for="editorialReplyText" style="display:block;margin-top:12px">Mensagem de atendimento</label>
@@ -2460,6 +2468,40 @@ const canonicalPhone=v=>String(v||"").replace(/\D/g,"");
 function editorialThreadAvailable(chat){
  return !!(chat&&chat.last_customer_at&&Date.now()-Date.parse(chat.last_customer_at)<23*3600000);
 }
+let inviteReady=false,inviteSending=false;
+async function operatorInvite(action,service,phone,extra={}){
+ const access=await brainEnsureAccess();
+ const r=await fetch(BASE+"/functions/v1/ujn-operator-contact",{method:"POST",headers:{apikey:PUB,authorization:"Bearer "+access,"content-type":"application/json"},body:JSON.stringify({action,service,phone:"+"+canonicalPhone(phone),...extra})});
+ const data=await r.json();if(!r.ok)throw Error(data.error||"Não foi possível consultar o modelo.");return data;
+}
+function inviteButton(){
+ $("operatorInviteSend").disabled=inviteSending||!inviteReady||$("operatorInviteEvidence").value.trim().length<5;
+}
+async function loadOperatorInvite(revision){
+ const show=Object.hasOwn(crmEcosystemNames,editorialServiceSector)&&!editorialThreadAvailable(editorialServiceChat);
+ $("operatorInviteBox").hidden=!show;inviteReady=false;inviteButton();
+ if(!show)return;
+ $("operatorInviteEvidence").value="";$("operatorInvitePreview").textContent="";$("operatorInviteStatus").textContent="Consultando modelo na Meta…";
+ try{
+  const d=await operatorInvite("preview",editorialServiceSector,editorialServicePhone);
+  if(revision!==editorialChatRevision)return;
+  $("operatorInvitePreview").textContent=d.preview;
+  inviteReady=d.ready;
+  const states={ACCEPTED:"Aceito pela Meta",ANSWERED:"Respondido",FAILED:"Falhou",UNKNOWN:"Envio sem confirmação",SENDING:"Em processamento"};
+  $("operatorInviteStatus").textContent=(d.ready?"Modelo aprovado.":d.status==="PENDING"?"Modelo de abertura em análise pela Meta.":"Modelo indisponível para envio ("+d.status+").")+(d.last?" Última abertura: "+(states[d.last.state]||d.last.state)+" · "+stamp(d.last.created_at):"");
+ }catch(e){if(revision===editorialChatRevision)$("operatorInviteStatus").textContent=e.message}
+ inviteButton();
+}
+async function sendOperatorInvite(){
+ const revision=editorialChatRevision,phone=editorialServicePhone,service=editorialServiceSector,evidence=$("operatorInviteEvidence").value.trim();
+ if(!inviteReady||inviteSending||evidence.length<5||!confirm("Enviar o modelo de atendimento de "+crmEcosystemNames[service]+" para "+phone+" pelo WhatsApp?"))return;
+ inviteSending=true;inviteButton();
+ try{
+  await operatorInvite("send",service,phone,{evidence,request_id:crypto.randomUUID()});
+  if(revision===editorialChatRevision){inviteReady=false;$("operatorInviteStatus").textContent="Modelo aceito pela Meta. Aguarde a resposta do contato."}
+ }catch(e){if(revision===editorialChatRevision)$("operatorInviteStatus").textContent=e.message}
+ finally{inviteSending=false;inviteButton()}
+}
 function editorialServiceControls(){
  const found=editorialServiceChat,open=editorialThreadAvailable(found),claimed=found?.state==="HUMAN"&&found?.assigned_to===editorialUserId;
  $("editorialClaimChat").disabled=!found||!open||claimed||found.state==="CLOSED";
@@ -2468,9 +2510,9 @@ function editorialServiceControls(){
  $("editorialSendReply").disabled=!canFreeText&&!canTemplate;
  $("editorialSendReply").textContent=canFreeText?"Enviar mensagem pelo WhatsApp":canTemplate?"Enviar aviso pelo WhatsApp (modelo Meta)":"Enviar pelo WhatsApp";
  $("editorialReplyText").disabled=!canFreeText;
- $("editorialReplyText").placeholder=canFreeText?"Escreva uma resposta ao autor...":"Mensagem personalizada disponível somente após o autor responder ao WhatsApp. Para iniciar o contato, selecione o artigo e envie o aviso aprovado pela Meta.";
+ $("editorialReplyText").placeholder=canFreeText?"Escreva uma resposta ao contato...":Object.hasOwn(crmEcosystemNames,editorialServiceSector)?"O texto livre fica disponível na conversa após a resposta do contato.":"Mensagem personalizada disponível somente após o autor responder ao WhatsApp. Para iniciar o contato, selecione o artigo e envie o aviso aprovado pela Meta.";
  $("editorialServiceWindow").textContent=!found
- ?"Não há conversa iniciada por este número na Central UJN. O atendimento livre só fica disponível após o contato enviar uma mensagem ao WhatsApp oficial. Notificações automáticas usam modelos aprovados."
+ ?Object.hasOwn(crmEcosystemNames,editorialServiceSector)?"Para retornar uma solicitação deste contato, use o modelo do serviço abaixo.":"Não há conversa iniciada por este número na Central UJN. O atendimento livre só fica disponível após o contato enviar uma mensagem ao WhatsApp oficial. Notificações automáticas usam modelos aprovados."
  :!open?"A última mensagem do usuário está fora da janela de atendimento. Textos livres não serão enviados; utilize uma mensagem de modelo aprovada pela Meta ou aguarde nova mensagem."
  :claimed?"Conversa assumida. Você pode enviar respostas pela Central UJN."
  :"Conversa recente identificada. Assuma o atendimento antes de responder.";
@@ -2485,7 +2527,7 @@ async function editorialOpenService(phone,preferredService=""){
  const sectors=[...new Set([...contact.chats.map(row=>row.service_id),...contact.services])];
  const selector=$("editorialServiceSector");
  selector.replaceChildren(new Option("Todos os serviços",""),...sectors.map(key=>new Option(serviceNames[key]||crmEcosystemNames[key]||key,key)));
- editorialServiceSector=sectors.includes(preferredService)?preferredService:"";
+ editorialServiceSector=sectors.includes(preferredService)?preferredService:sectors.length===1?sectors[0]:"";
  selector.value=editorialServiceSector;
  $("editorialServiceSectorLabel").hidden=sectors.length<2;
  const crmMeta=crmMetaFor(editorialCache,phone);
@@ -2535,7 +2577,8 @@ async function editorialLoadServiceChat(){
  const thread=chats[0]||null;
  const box=$("editorialChatMessages");box.replaceChildren();
  editorialServiceChat=thread;
- if(!thread){box.append(elem("p","Nenhuma conversa neste serviço. O atendimento fica disponível depois que o contato envia uma mensagem.","hint"));editorialServiceControls();return;}
+ void loadOperatorInvite(request);
+ if(!thread){box.append(elem("p","Nenhuma conversa registrada neste serviço.","hint"));editorialServiceControls();return;}
  try{
   const details=await call({action:"detail",id:thread.id});
   if(request!==editorialChatRevision)return;
@@ -6162,7 +6205,9 @@ $("editorialContacts").addEventListener("click",e=>{const edit=e.target.closest(
 $("editorialCloseService").addEventListener("click",()=>{$("editorialContactService").classList.add("hidden");editorialChatRevision++;editorialServicePhone=null;editorialServiceChat=null});
 $("editorialClaimChat").addEventListener("click",editorialClaimService);
 $("editorialSendReply").addEventListener("click",editorialSendService);$("editorialManualSend").addEventListener("click",editorialSendManualNotice);$("editorialManualArticle").addEventListener("change",()=>{$("editorialManualSend").disabled=!$("editorialManualArticle").value||editorialManualSending;editorialServiceControls()});
-$("editorialRefreshChat").addEventListener("click",editorialLoadServiceChat);
+$("operatorInviteEvidence").addEventListener("input",inviteButton);
+$("operatorInviteSend").addEventListener("click",sendOperatorInvite);
+$("editorialRefreshChat").addEventListener("click",async()=>{try{await editorialWa();await editorialLoadServiceChat()}catch(e){say(e.message,true)}});
 $("editorialServiceSector").onchange=()=>{editorialServiceSector=$("editorialServiceSector").value;editorialLoadServiceChat()};
 $("crmPeriod").addEventListener("click",e=>{
  const button=e.target.closest("button[data-days]");if(!button)return;
