@@ -2124,7 +2124,7 @@ function crmNextBuildTimeline(d,contact){
  const central=contact.central_messages||[];
  for(const message of central){
    if(message.sender==="NOTE")continue;
-   records.push({kind:message.sender==="CUSTOMER"?"in":"central",sender:message.sender,at:message.created_at,body:message.body,delivery_state:message.delivery_state,delivery_error:message.delivery_error});
+   records.push({kind:message.sender==="CUSTOMER"?"in":"central",sender:message.sender,at:message.created_at,body:message.body,source:message.source,queued_at:message.queued_at,accepted_at:message.accepted_at,sent_at:message.sent_at,delivered_at:message.delivered_at,read_at:message.read_at,failed_at:message.failed_at,delivery_state:message.delivery_state,delivery_error:message.delivery_error});
  }
  for(const inbound of contact.inbound){
    const when=Date.parse(inbound.time||inbound.received_at||0);
@@ -2164,12 +2164,17 @@ function crmNextDrawThread(d,contact){
    }
    bubble.append(foot);
   }else{
-   const actor=x.kind==="in"?"Resposta recebida do contato":x.sender==="BOT"?"Assistente UJN":x.sender==="AGENT"?"Atendente humano":"Central UJN";
+   const actor=x.source==="PlagIA"?"PlagIA · WhatsApp · modelo aprovado":x.kind==="in"?"Resposta recebida do contato":x.sender==="BOT"?"Assistente UJN":x.sender==="AGENT"?"Atendente humano":"Central UJN";
    bubble.classList.toggle("out",x.kind==="central"&&(x.sender==="BOT"||x.sender==="AGENT"));
    bubble.append(crmNextNode("div",actor,"source"));
    bubble.append(crmNextNode("div",x.body||"(mensagem sem texto)","content"));
    const status=x.delivery_state?" · "+x.delivery_state:"";
-   bubble.append(crmNextNode("div",crmNextLocal(x.at)+status,"minor"));
+   if(x.source==="PlagIA"){
+    const foot=crmNextNode("div",null,"minor");
+    foot.append(crmNextNode("span",x.delivery_state||"Status indisponível"));
+    for(const [key,value] of [["Fila",x.queued_at],["Aceite Meta",x.accepted_at],["Envio",x.sent_at],["Entrega",x.delivered_at],["Leitura",x.read_at],["Falha",x.failed_at]]){if(value)foot.append(crmNextNode("span",key+": "+crmNextLocal(value)))}
+    if(x.delivery_error)foot.append(crmNextNode("span","Código Meta: "+x.delivery_error));bubble.append(foot);
+   }else bubble.append(crmNextNode("div",crmNextLocal(x.at)+status,"minor"));
   }
   root.append(bubble);
  }
