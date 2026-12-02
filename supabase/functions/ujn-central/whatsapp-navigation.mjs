@@ -1,4 +1,7 @@
 const actions = {
+  mine: {title: 'Meus artigos', command: 'MEUS ARTIGOS'},
+  yes: {title: 'Sim', command: 'SIM'},
+  again: {title: 'Ainda tenho dúvida', command: 'AINDA TENHO DÚVIDA'},
   articles: {title: 'Artigos e revistas', group: 'articles'},
   certificates: {title: 'Certificados/Livros', group: 'certificates'},
   service1: {title: '1. Revistas', command: '1', sector: true},
@@ -28,18 +31,20 @@ const actions = {
 };
 
 export const menuGroups = {
-  articles: '*Artigos e revistas*\n\n1. Revistas\n3. ArticleGenius — escrita e revisão\n4. Submeter artigo pelo ArticleRun\n\nToque em uma opção ou digite o número.',
+  articles: '*Artigos e revistas*\n\n1. Revistas\n3. ArticleGenius — escrita e revisão\n4. Submeter artigo pelo ArticleRun\n\nPara ver suas submissões vinculadas, digite MEUS ARTIGOS. Toque em uma opção ou digite o número.',
   certificates: '*Certificados e Livros*\n\n2. Academy — certificados\n6. Editora — publicação de livro\n7. PlagIA — similaridade e relatórios\n\nToque em uma opção ou digite o número.',
 };
 
 const navigation = {
+  myArticlesEnd: {items:['mine','menu']},
+  journalPage: {items: ['newSearch','journals','menu']},
   returnHome: {items: ['menu']},
   home: {items: ['articles', 'certificates', 'service5']},
-  articles: {items: ['service1', 'service3', 'service4', 'menu'], list: 'Ver opções'},
+  articles: {items: ['mine', 'service1', 'service3', 'service4', 'menu'], list: 'Ver opções'},
   certificates: {items: ['service2', 'service6', 'service7', 'menu'], list: 'Ver opções'},
-  journals: {items: ['remunom', 'jirrs', 'nexus', 'rsv', 'rjnm', 'menu'], list: 'Escolher revista'},
+  journals: {items: ['mine', 'remunom', 'jirrs', 'nexus', 'rsv', 'rjnm', 'menu'], list: 'Escolher revista'},
   journal: {items: ['search', 'declarations', 'moreOptions']},
-  journalOptions: {items: ['submit', 'rules', 'journals', 'ask', 'human', 'menu'], list: 'Ver opções'},
+  journalOptions: {items: ['mine', 'submit', 'rules', 'journals', 'ask', 'human', 'menu'], list: 'Ver opções'},
   search: {items: ['journals', 'ask', 'human']},
   supportAnswer: {items: ['askAgain', 'human', 'menu']},
   result: {items: ['newSearch', 'journals', 'menu']},
@@ -53,11 +58,22 @@ export function navigationSelection(message) {
   const choice = message.interactive?.button_reply || message.interactive?.list_reply;
   if (typeof choice?.id !== 'string' || !choice.id.startsWith(prefix)) return null;
   const key = choice.id.slice(prefix.length);
+  const feedback = /^(yes|again):([a-f0-9]{64})$/.exec(key);
+  if (feedback) return {...actions[feedback[1]], feedbackEvent: 'ujnwa:' + feedback[2]};
+  const article = /^(article|next):(REMUNOM|RSV|RJNM|JIRRS|NEXUS):([1-9]\d{0,8})$/.exec(key);
+  if (article) return {command:(article[1]==='next'?'MAIS ARTIGOS ':'MEU ARTIGO ')+article[2]+' #'+article[3]};
   return Object.hasOwn(actions, key) ? actions[key] : null;
 }
 
 export function interactiveNavigation(name, text) {
-  if (!Object.hasOwn(navigation, name) || !text.trim() || text.length > 1024) return null;
+  if (name?.kind==='articles' && name.rows?.length && text.length<=1024) {
+    return {type:'interactive',interactive:{type:'list',body:{text},action:{button:'Ver meus artigos',sections:[{rows:name.rows}]}}};
+  }
+  if (name?.kind==='feedback' && /^ujnwa:[a-f0-9]{64}$/.test(name.event) && text.length<=1024) {
+    const buttons=['yes','again','menu'].map(key=>({type:'reply',reply:{id:prefix+key+(key==='menu'?'':':'+name.event.slice(6)),title:actions[key].title}}));
+    return {type:'interactive',interactive:{type:'button',body:{text},action:{buttons}}};
+  }
+  if (typeof name!=='string' || !Object.hasOwn(navigation, name) || !text.trim() || text.length > 1024) return null;
   const {items, list} = navigation[name];
   const options = items.map(key => ({id: prefix + key, title: actions[key].title}));
   const action = list
@@ -78,7 +94,7 @@ export async function sendNavigationMessage(send, record, text, name, interactiv
   const accepted = compact && response.status === 400 ? await send(plain) : response;
   const data = await record(accepted);
   if (!compact) {
-    const controls = interactiveNavigation(name, 'O que você quer fazer agora?');
+    const controls = interactiveNavigation(name, name?.kind==='feedback'?'Resolveu sua dúvida?':'O que você quer fazer agora?');
     // The full response is already stored with its Meta ID. The optional controls cannot duplicate it.
     if (controls) await send(controls).then(r => r.body?.cancel()).catch(() => {});
   }

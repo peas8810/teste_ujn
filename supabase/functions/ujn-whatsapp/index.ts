@@ -203,7 +203,8 @@ Deno.serve(async req=>{
  // A IA de consulta contextual atende SOMENTE o serviço 5 após o menu.
  const menuChoice=/^[1-7]$/.test(t);
  const navigation=/^(?:menu|inicio|início|trocar serviço|trocar servico|voltar ao menu|voltar|oi|ola|olá|bom dia|boa tarde|boa noite|teste|revistas|academy|articlegenius|article genius|submissão de artigos|informações e atendimento|editora|plagia)$/i.test(t);
- const editorialRoute=service==="suporte" && !menuChoice && !navigation;
+ const articleCommand=/^(?:MEUS ARTIGOS|(?:MEU ARTIGO|MAIS ARTIGOS) (?:REMUNOM|RSV|RJNM|JIRRS|NEXUS) #[1-9]\d{0,8})$/i.test(t);
+ const editorialRoute=articleCommand || (service==="suporte" && !menuChoice && !navigation);
  if(editorialRoute){
    // Respeitar qualquer atendimento humano já assumido pelo operador.
    const activeHuman=await api('/rest/v1/ujn_conversations?select=id&contact_id=eq.'+cid+'&state=eq.HUMAN&limit=1');
@@ -221,6 +222,11 @@ Deno.serve(async req=>{
      if(thread.state!=="BOT")continue;
      let answer="",handoff=false,source="ujn_ai_agent",audit:any={intent:"unknown",confidence:"low",decision:"unavailable",verification:"not_verified",tools_used:[],checked_at:null};
      const nextState={...thread.bot_state};
+     const rating=nextState.feedback;
+     const feedbackChoice=/^sim$/i.test(t)?'resolved':/^ainda tenho d[úu]vida$/i.test(t)?'needs_detail':null;
+     const validFeedback=feedbackChoice && rating && (!selection?.feedbackEvent || selection.feedbackEvent===rating.event);
+     let controls:any='supportAnswer';
+     let choices=['5 — Outra dúvida','Falar com a equipe','MENU'];
      const named=t.toUpperCase().match(/\b(REMUNOM|RJNM|RSV|JIRRS|NEXUS)\b/)?.[1];
      if(named)nextState.supportJournal=named;
      const continuation=named && t.trim().toUpperCase()===named && nextState.pendingPolicy;
@@ -229,7 +235,29 @@ Deno.serve(async req=>{
      delete nextState.pendingDetail;
      delete nextState.pendingPolicy;
      const humanRequested=/^falar com (?:a equipe|uma pessoa)$/i.test(t);
-     if(humanRequested){
+     if(validFeedback){
+       delete nextState.feedback;
+       source="support_feedback";
+       audit={intent:rating.intent,decision:"support_feedback",outcome:feedbackChoice,answer_event:rating.event};
+       if(feedbackChoice==='resolved'){
+         answer="Obrigado por confirmar. Se surgir outra dúvida, pode escrever por aqui.";
+       }else{
+         nextState.pendingDetail=rating.question;
+         answer="Qual ponto da resposta ainda ficou em aberto? Pode enviar só esse detalhe para retomarmos a pergunta.";
+         controls='returnHome';choices=['Falar com a equipe','MENU'];
+       }
+     }else if(selection?.feedbackEvent){
+       answer="Essa avaliação é de uma resposta anterior. Você pode enviar sua dúvida por aqui.";
+       audit.decision="outdated_feedback";
+     }else if(articleCommand){
+       delete nextState.feedback;
+       const bridge=await rpc('ujn_editorial_bridge_secret',{});
+       const r=await fetch('https://leytqsyfrmzhectatcqm.supabase.co/functions/v1/ujn-wa-ai-agent-v1',{method:'POST',headers:{'content-type':'application/json','x-ujn-editorial-bridge':bridge},body:JSON.stringify({action:'my_articles',phone:'+'+m.from,body:t.toUpperCase()}),signal:AbortSignal.timeout(18000),redirect:'error'}).catch(()=>null);
+       const data=r?.ok?await r.json().catch(()=>null):null;
+       answer=data?.ok?data.answer:'Não consegui consultar seus artigos agora. Digite MEUS ARTIGOS para tentar novamente.';
+       controls=data?.navigation||'myArticlesEnd';choices=['MEUS ARTIGOS','MENU'];
+       audit.intent="my_articles";audit.decision=data?.ok?"verified_article_lookup":"article_lookup_unavailable";
+     }else if(humanRequested){
        answer="Sua conversa entrou na fila da equipe. Você pode continuar enviando informações por aqui.";
        handoff=true;
        source="human_requested";
@@ -277,11 +305,19 @@ Deno.serve(async req=>{
        try{if(!safeHosts.has(new URL(u).hostname.toLowerCase()))suspicious=true}
        catch{suspicious=true}
      }
-     if(suspicious){answer="Recebi sua mensagem. Para evitar links não verificados, encaminhei a solicitação à equipe editorial.";handoff=true;source="unverified_url_blocked";audit.decision="blocked_unapproved_url";}
+     if(suspicious){controls="returnHome";answer="Recebi sua mensagem. Para evitar links não verificados, encaminhei a solicitação à equipe editorial.";handoff=true;source="unverified_url_blocked";audit.decision="blocked_unapproved_url";}
+     if(!validFeedback && !selection?.feedbackEvent && !articleCommand){
+       delete nextState.feedback;
+       if(!handoff && !nextState.pendingDetail && !nextState.pendingPolicy && !['identity_verification_required','request_article_identification','access_support_requires_diagnosis'].includes(audit.decision)){
+         nextState.feedback={event,intent:audit.intent,question};
+         answer+='\n\nResolveu sua dúvida?';
+         controls={kind:'feedback',event};choices=['Sim','Ainda tenho dúvida','MENU'];
+       }
+     }
      const saved=await rpc('ujn_bot_reply',{
        p_id:thread.id,p_event:event,p_revision:thread.revision,p_text:answer,
-       p_payload:{text:answer,choices:handoff?[]:['5 — Outra dúvida','Falar com a equipe','MENU'],links:[],
-        whatsapp_navigation:handoff?undefined:'supportAnswer',source:"brain_ujn_editorial_ai",evidence:source,audit:{...audit,escalated:handoff}},
+       p_payload:{text:answer,choices:handoff?[]:choices,links:[],
+        whatsapp_navigation:handoff?undefined:controls,source:"brain_ujn_editorial_ai",evidence:source,audit:{...audit,escalated:handoff}},
        p_state:nextState,p_handoff:handoff
      });
      if(handoff){

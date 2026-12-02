@@ -1,3 +1,4 @@
+import {myArticles} from "./my-articles.mjs";
 import {journalSources, policyTopic, sites} from "./journals.mjs";
 
 const BASE=Deno.env.get("SUPABASE_URL")||"", SR=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")||"", AI=Deno.env.get("OPENAI_API_KEY")||Deno.env.get("UJN_EDITORIAL_OPENAI_API_KEY")||"";
@@ -304,6 +305,16 @@ Deno.serve(async req=>{
   if(!await auth(req))return json(403,{ok:false,error:"unauthorized"});
   const b=await req.json().catch(()=>({}));
 
+  if(b.action==="my_articles"){
+   if(typeof b.phone!=="string"||!/^\+[1-9]\d{7,14}$/.test(b.phone)||typeof b.body!=="string")return json(422,{ok:false});
+   const lookup=async(journal:string,query:string)=>{
+    const r=await fetch(BASE+"/functions/v1/ujn-ojsbr-editor-search",{method:"POST",headers:{"content-type":"application/json","x-ujn-editorial-bridge":req.headers.get("x-ujn-editorial-bridge")!},body:JSON.stringify({action:"editorial_lookup",journal,query}),signal:AbortSignal.timeout(6500),redirect:"error"});
+    if(!r.ok)return null;
+    const d=await r.json();
+    return d.scope==="editorial"?d.items?.find((a:any)=>String(a.id)===query):null;
+   };
+   return json(200,{ok:true,...await myArticles(b.phone,b.body,db,lookup)});
+  }
   if(b.action==="suggestion_evidence"){
    if(typeof b.phone!=="string"||!/^\+[1-9]\d{7,14}$/.test(b.phone)||
      typeof b.body!=="string"||!b.body.trim()||b.body.length>1800)

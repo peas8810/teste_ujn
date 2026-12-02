@@ -248,6 +248,7 @@ export async function incoming(contactId:string,service:string,event:string,text
  if(c.state!=='BOT'){if(file)await saveFile(c,file,event);return {conversation:c.id,waiting:true};}
  if(service==="suporte" && supportEntry){
   c.bot_state={...c.bot_state};
+  delete c.bot_state.feedback;
   delete c.bot_state.pendingPolicy;
   delete c.bot_state.pendingDetail;
   if(supportEntry.reset)c.bot_state.supportJournal=supportEntry.journal;

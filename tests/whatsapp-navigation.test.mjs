@@ -16,7 +16,7 @@ test('menu buttons and lists use stable IDs and fit the WhatsApp limits', () => 
   assert.equal(option('service6','list_reply').command, '6');
   assert.equal(option('service7','list_reply').command, '7');
   const rows = interactiveNavigation('journals', 'Revistas').interactive.action.sections[0].rows;
-  assert.equal(rows.length, 6);
+  assert.equal(rows.length, 7);
   assert.ok(rows.every(x => x.title.length <= 24));
   assert.equal(option('rsv','list_reply').command, 'RSV');
   assert.equal(option('unknown','list_reply'), null);
@@ -96,4 +96,30 @@ test('each submenu offers a path home while preserving its shortcuts', () => {
     assert.ok(rows.some(x=>x.id==='ujn_nav:menu') || msg.footer?.text.includes('MENU'), name);
   }
   assert.equal(option('menu').command, 'MENU');
+});
+
+test('feedback binds both replies to the answer being evaluated',()=>{
+  const event='ujnwa:'+'a'.repeat(64);
+  const buttons=interactiveNavigation({kind:'feedback',event},'Resolveu sua dúvida?').interactive.action.buttons;
+  assert.deepEqual(buttons.map(x=>x.reply.title),['Sim','Ainda tenho dúvida','Voltar ao início']);
+  assert.equal(option(buttons[1].reply.id.slice(8)).feedbackEvent,event);
+});
+
+test('each verified manuscript has its own title and selection',async()=>{
+  const {myArticles}=await import('../supabase/functions/ujn-wa-ai-agent-v1/my-articles.mjs');
+  const records=[8626,8627].map(submission_id=>({journal_code:'REMUNOM',submission_id}));
+  const db=async path=>{
+    if(path.startsWith('ujn_editorial_wa_recipients')){
+      assert.match(path,/verified_at=not.is.null&revoked_at=is.null/);
+      assert.match(path,/phone_e164=eq.%2B12025550198/);
+      return path.includes('submission_id=eq.9999')?[]:records;
+    }
+    return records.map((r,i)=>({...r,article_title:'Manuscrito '+i}));
+  };
+  const data=await myArticles('+12025550198','MEUS ARTIGOS',db,()=>{throw Error('unexpected lookup')});
+  const rows=interactiveNavigation(data.navigation,'Escolha').interactive.action.sections[0].rows;
+  assert.deepEqual(rows.slice(0,2).map(r=>r.description),['Manuscrito 0','Manuscrito 1']);
+  assert.equal(option(rows[1].id.slice(8),'list_reply').command,'MEU ARTIGO REMUNOM #8627');
+  const denied=await myArticles('+12025550198','MEU ARTIGO REMUNOM #9999',db,()=>{throw Error('unauthorized lookup')});
+  assert.match(denied.answer,/Não há vínculo/);
 });

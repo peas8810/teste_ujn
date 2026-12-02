@@ -44,7 +44,7 @@ export async function serviceTurn(c,input,dep){
 
 
   if(t==='mais opcoes')
-   return withNavigation('journalOptions','*'+journal.name+' — mais opções*\n\nDigite SUBMETER, NORMAS ou REVISTAS. Para enviar uma dúvida, digite 5. Para atendimento humano, digite FALAR COM A EQUIPE.', ['SUBMETER','NORMAS','REVISTAS','5 — Digite sua dúvida','Falar com a equipe']);
+   return withNavigation('journalOptions','*'+journal.name+' › Mais opções*\n\nDigite SUBMETER, NORMAS ou REVISTAS. Para enviar uma dúvida, digite 5. Para atendimento humano, digite FALAR COM A EQUIPE.', ['SUBMETER','NORMAS','REVISTAS','5 — Digite sua dúvida','Falar com a equipe']);
 
   const articleLine=(a,i)=>(i+1)+". *"+String(a.title||"").slice(0,200)+"*\nID: "+a.id+
   (a.authors?"\nAutores: "+String(a.authors).slice(0,250):"")+
@@ -57,7 +57,7 @@ export async function serviceTurn(c,input,dep){
    if(!chunk.length)return results("Todos os resultados desta consulta já foram apresentados. Envie outro nome, título ou DOI.");
    const rows=chunk.map((a,i)=>articleLine(a,offset+i)).join("\n\n");
    state.articleResultOffset=offset+chunk.length;
-   return results("*"+journal.name+" — continuação*\n\n"+rows+
+   return results("*"+journal.name+" › Mais resultados*\n\n"+rows+
      (state.articleResultOffset<state.articleResultPages.length?"\n\nDigite MAIS para continuar.":"\n\nFim dos resultados desta consulta. Para pesquisar novamente, envie outro termo."),
      state.articleResultOffset<state.articleResultPages.length);
   }
@@ -76,22 +76,22 @@ export async function serviceTurn(c,input,dep){
     state.articleResultPages=result.items.slice(0,8);
     state.articleResultOffset=Math.min(2,state.articleResultPages.length);
     const rows=state.articleResultPages.slice(0,2).map((a,i)=>articleLine(a,i)).join("\n\n");
-    return results("*"+journal.name+" — consulta editorial*\n\n"+rows+(state.articleResultOffset<state.articleResultPages.length?"\n\nDigite MAIS para ver os próximos resultados.":"")+"\n\nPara pesquisar novamente, envie outro nome, título ou DOI. Para trocar de revista, escreva REVISTAS.",state.articleResultOffset<state.articleResultPages.length);
+    return results("*"+journal.name+" › Resultados*\n\n"+rows+(state.articleResultOffset<state.articleResultPages.length?"\n\nDigite MAIS para ver os próximos resultados.":"")+"\n\nPara pesquisar novamente, envie outro nome, título ou DOI. Para trocar de revista, escreva REVISTAS.",state.articleResultOffset<state.articleResultPages.length);
    }catch{return results("Não foi possível concluir a consulta oficial. Tente novamente ou fale com a equipe.");}
   }
   if(t==='status'||t==='andamento'||t==='acompanhar'||t==='meu artigo'||t==='movimentacoes'||t==='movimentacao'){
    state.waiting_article_search=true;
    clearResults();
-   return withNavigation('search',"*Consulta de artigos — "+journal.name+"*\n\nPesquise por *nome do autor*, *título* ou *DOI*.\n\nExemplos:\nDOI: 10.66104/7y0mwb41\nAUTOR: Maria Thereza Sarmento Nascimento\nTÍTULO: Reconhecimento de novas estruturas familiares\n\nVou consultar a página oficial e, quando necessário, a integração editorial. O resultado aparecerá aqui. Não serão exibidos pareceres nem links administrativos.",["REVISTAS","5 — Digite sua dúvida","Falar com uma pessoa"]);
+   return withNavigation('search',"*"+state.journal+" › Buscar artigo" + "*\n\nPesquise por *nome do autor*, *título* ou *DOI*.\n\nExemplos:\nDOI: 10.66104/7y0mwb41\nAUTOR: Maria Thereza Sarmento Nascimento\nTÍTULO: Reconhecimento de novas estruturas familiares\n\nVou consultar a página oficial e, quando necessário, a integração editorial. O resultado aparecerá aqui. Não serão exibidos pareceres nem links administrativos.",["REVISTAS","5 — Digite sua dúvida","Falar com uma pessoa"]);
   }
   if(t==='declaracao'||t==='declaracoes'||t==='certificado'||t==='consultar declaracao'){
-   return response("*Declarações — "+journal.name+"*\n\nConsulte os documentos públicos nesta página:\n"+journal.consult+"\n\nAlguns documentos podem exigir autenticação ou os dados do artigo.",['STATUS','REVISTAS'],false,[{label:'Consultar declarações',url:journal.consult}]);
+   return {...response("*"+state.journal+" › Declarações"+"*\n\nConsulte os documentos públicos nesta página:\n"+journal.consult+"\n\nAlguns documentos podem exigir autenticação ou os dados do artigo.",['STATUS','REVISTAS'],false,[{label:'Consultar declarações',url:journal.consult}]),whatsappNavigation:'journalPage'};
   }
   if(t==='submeter'||t==='submissao'||t==='enviar artigo'){
-   return response("*Submissão — "+journal.name+"*\n\nO envio oficial do manuscrito, arquivos e autoria acontece no ArticleRun:\nhttps://www.articlerun.org/submeter\n\nSelecione "+journal.name+" no sistema. O número de submissão é confirmado pelo OJS/ArticleRun, não por esta conversa.",['STATUS','REVISTAS'],false,[{label:'ArticleRun',url:'https://www.articlerun.org/submeter'}]);
+   return {...response("*"+state.journal+" › Submeter artigo"+"*\n\nO envio oficial do manuscrito, arquivos e autoria acontece no ArticleRun:\nhttps://www.articlerun.org/submeter\n\nSelecione "+journal.name+" no sistema. O número de submissão é confirmado pelo OJS/ArticleRun, não por esta conversa.",['STATUS','REVISTAS'],false,[{label:'ArticleRun',url:'https://www.articlerun.org/submeter'}]),whatsappNavigation:'journalPage'};
   }
   if(t==='normas'||t==='site'||t==='revista'||t==='sobre'||t==='publicacao'){
-   return response("*"+journal.name+"*\n\nConsulte o escopo, as diretrizes aos autores, as políticas e as informações editoriais no site oficial:\n"+journal.url+"\n\nA Central não garante aceite ou prazo editorial.",['SUBMETER','STATUS','REVISTAS'],false,[{label:'Site da revista',url:journal.url}]);
+   return {...response("*"+state.journal+" › Normas*\n\nConsulte o escopo, as diretrizes aos autores, as políticas e as informações editoriais no site oficial:\n"+journal.url+"\n\nA Central não garante aceite ou prazo editorial.",['SUBMETER','STATUS','REVISTAS'],false,[{label:'Site da revista',url:journal.url}]),whatsappNavigation:'journalPage'};
   }
   if(t.includes('prazo')||t.includes('demora')||t.includes('quanto tempo'))
    return response("Os prazos dependem da revista e da etapa editorial. O atendimento não pode prometer datas de aceite, revisão ou publicação.\n\nPara conferir a etapa registrada no OJS, digite STATUS. Para informações oficiais de prazo, digite NORMAS.",['STATUS','NORMAS','Falar com uma pessoa']);
