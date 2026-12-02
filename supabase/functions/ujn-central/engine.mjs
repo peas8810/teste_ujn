@@ -44,7 +44,7 @@ export async function serviceTurn(c,input,dep){
 
 
   if(t==='mais opcoes')
-   return withNavigation('journalOptions','*'+journal.name+' › Mais opções*\n\nDigite SUBMETER, NORMAS ou REVISTAS. Para enviar uma dúvida, digite 5. Para atendimento humano, digite FALAR COM A EQUIPE.', ['SUBMETER','NORMAS','REVISTAS','5 — Digite sua dúvida','Falar com a equipe']);
+   return withNavigation('journalOptions','*'+journal.name+' › Mais opções*\n\nDigite SUBMETER, NORMAS ou REVISTAS. Para perguntar ao assistente, escolha *Digite sua dúvida* ou digite 5.', ['SUBMETER','NORMAS','REVISTAS','5 — Digite sua dúvida']);
 
   const articleLine=(a,i)=>(i+1)+". *"+String(a.title||"").slice(0,200)+"*\nID: "+a.id+
   (a.authors?"\nAutores: "+String(a.authors).slice(0,250):"")+

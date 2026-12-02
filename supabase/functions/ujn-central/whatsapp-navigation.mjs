@@ -58,7 +58,7 @@ const navigation = {
   certificates: {items: ['service2', 'service6', 'service7', 'menu'], list: 'Ver opções'},
   journals: {items: ['mine', 'remunom', 'jirrs', 'nexus', 'rsv', 'rjnm', 'menu'], list: 'Escolher revista'},
   journal: {items: ['search', 'declarations', 'moreOptions']},
-  journalOptions: {items: ['mine', 'submit', 'rules', 'journals', 'ask', 'human', 'menu'], list: 'Ver opções'},
+  journalOptions: {items: ['mine', 'submit', 'rules', 'journals', 'ask', 'menu'], list: 'Ver opções'},
   search: {items: ['journals', 'ask', 'human']},
   supportAnswer: {items: ['askAgain', 'human', 'menu']},
   result: {items: ['newSearch', 'journals', 'menu']},

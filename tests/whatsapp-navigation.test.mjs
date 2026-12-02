@@ -76,7 +76,7 @@ test('asking a question precedes human support and uses service five', async () 
   const titles = search.action.buttons.map(x => x.reply.title);
   assert.deepEqual(titles, ['Trocar revista', 'Digite sua dúvida', 'Falar com a equipe']);
   const more = interactiveNavigation('journalOptions', 'Mais opções').interactive;
-  assert.deepEqual(more.action.sections[0].rows.slice(-3, -1).map(x => x.title), ['Digite sua dúvida', 'Falar com a equipe']);
+  assert.deepEqual(more.action.sections[0].rows.map(x => x.title), ['Meus artigos','Submeter artigo','Normas da revista','Trocar revista','Digite sua dúvida','Voltar ao início']);
   assert.equal(option('ask', 'list_reply').command, '5');
   assert.equal(option('ask').sector, true);
   const entry = await serviceTurn({service_id:'suporte',flow_snapshot:{}},{text:'Informações'},{});
