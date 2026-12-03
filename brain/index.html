@@ -957,7 +957,7 @@ body > .maildesk-jump-nav .btn:hover{background:#dff4f1;border-color:#66b9b0}
  <div id="operatorInviteBox" hidden>
  <h4>Iniciar atendimento pelo WhatsApp</h4>
  <p id="operatorInvitePreview" class="hint"></p>
- <label for="operatorInviteEvidence">Onde o contato solicitou este retorno pelo WhatsApp?</label>
+ <label for="operatorInviteEvidence">Referência do pedido de retorno (opcional)</label>
  <input id="operatorInviteEvidence" maxlength="350" placeholder="Ex.: pedido de suporte por e-mail, protocolo…">
  <button type="button" class="btn primary" id="operatorInviteSend" disabled>Enviar modelo de atendimento</button>
  <p id="operatorInviteStatus" role="status"></p>
@@ -2473,20 +2473,22 @@ const canonicalPhone=v=>String(v||"").replace(/\D/g,"");
 function editorialThreadAvailable(chat){
  return !!(chat&&chat.last_customer_at&&Date.now()-Date.parse(chat.last_customer_at)<23*3600000);
 }
-let inviteReady=false,inviteSending=false;
+let inviteReady=false,inviteSending=false,inviteContext="";
 async function operatorInvite(action,service,phone,extra={}){
  const access=await brainEnsureAccess();
  const r=await fetch(BASE+"/functions/v1/ujn-operator-contact",{method:"POST",headers:{apikey:PUB,authorization:"Bearer "+access,"content-type":"application/json"},body:JSON.stringify({action,service,phone:"+"+canonicalPhone(phone),...extra})});
  const data=await r.json();if(!r.ok)throw Error(data.error||"Não foi possível consultar o modelo.");return data;
 }
 function inviteButton(){
- $("operatorInviteSend").disabled=inviteSending||!inviteReady||$("operatorInviteEvidence").value.trim().length<5;
+ $("operatorInviteSend").disabled=inviteSending||!inviteReady;
 }
 async function loadOperatorInvite(revision){
  const show=Object.hasOwn(crmEcosystemNames,editorialServiceSector)&&!editorialThreadAvailable(editorialServiceChat);
  $("operatorInviteBox").hidden=!show;inviteReady=false;inviteButton();
  if(!show)return;
- $("operatorInviteEvidence").value="";$("operatorInvitePreview").textContent="";$("operatorInviteStatus").textContent="Consultando modelo na Meta…";
+ const context=editorialServicePhone+"|"+editorialServiceSector;
+ if(inviteContext!==context){$("operatorInviteEvidence").value="";inviteContext=context}
+ $("operatorInvitePreview").textContent="";$("operatorInviteStatus").textContent="Consultando modelo na Meta…";
  try{
   const d=await operatorInvite("preview",editorialServiceSector,editorialServicePhone);
   if(revision!==editorialChatRevision)return;
@@ -2499,10 +2501,13 @@ async function loadOperatorInvite(revision){
 }
 async function sendOperatorInvite(){
  const revision=editorialChatRevision,phone=editorialServicePhone,service=editorialServiceSector,evidence=$("operatorInviteEvidence").value.trim();
- if(!inviteReady||inviteSending||evidence.length<5||!confirm("Enviar o modelo de atendimento de "+crmEcosystemNames[service]+" para "+phone+" pelo WhatsApp?"))return;
+ if(!inviteReady||inviteSending)return;
+ if(!confirm("Confirmar que o contato solicitou o retorno sobre "+crmEcosystemNames[service]+" pelo WhatsApp e enviar a mensagem para "+phone+"?"))return;
+ const confirmation="Operador confirmou o pedido de retorno por WhatsApp.";
+ const record=evidence?(confirmation+" Referência: "+evidence).slice(0,350):confirmation;
  inviteSending=true;inviteButton();
  try{
-  await operatorInvite("send",service,phone,{evidence,request_id:crypto.randomUUID()});
+  await operatorInvite("send",service,phone,{evidence:record,request_id:crypto.randomUUID()});
   if(revision===editorialChatRevision){inviteReady=false;$("operatorInviteStatus").textContent="Modelo aceito pela Meta. Aguarde a resposta do contato."}
  }catch(e){if(revision===editorialChatRevision)$("operatorInviteStatus").textContent=e.message}
  finally{inviteSending=false;inviteButton()}
