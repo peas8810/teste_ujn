@@ -895,7 +895,7 @@ body > .maildesk-jump-nav .btn:hover{background:#dff4f1;border-color:#66b9b0}
 <p class="crm-manual-warning">O superadministrador pode registrar uma autorização comprovada a pedido do autor. A autoria e o artigo ainda precisam ser conferidos no OJS antes de qualquer notificação.</p>
 <h3>Contatos de WhatsApp <span id="crmManualCount"></span></h3>
 <div id="crmManualEdit" class="hidden" style="margin:14px 0;padding:18px;border:1px solid #9bd4ca;border-radius:12px;background:#f5fbf9"></div>
-<div class="crm-contact-tools"><label>Buscar em todos os contatos do WhatsApp<input id="crmAllContactSearch" type="search" placeholder="Nome, e-mail, telefone, origem ou artigo…" autocomplete="off"></label><label>Linhas por página<select id="crmManualPageSize"><option value="30" selected>30</option><option value="50">50</option><option value="100">100</option><option value="150">150</option></select></label></div><p id="crmAllSearchInfo" class="hint"></p><div id="crmManualTable" style="overflow-x:auto"></div><div id="crmManualPager" class="crm-pager"></div></section>
+<div class="crm-contact-tools"><label>Buscar em todos os contatos do WhatsApp<input id="crmAllContactSearch" type="search" placeholder="Nome, e-mail, telefone, origem ou artigo…" autocomplete="off"></label><label>Linhas por página<select id="crmManualPageSize"><option value="10" selected>10</option><option value="30">30</option><option value="60">60</option><option value="90">90</option><option value="120">120</option><option value="150">150</option></select></label></div><p id="crmAllSearchInfo" class="hint"></p><div id="crmManualTable" style="overflow-x:auto"></div><div id="crmManualPager" class="crm-pager"></div></section>
 </div>
 </div>
 <div id="crmNextLegacyReports" class="hidden">
@@ -1701,7 +1701,7 @@ function crmManualDisplay(d){
  const directory=crmAllContactDirectory(d);
  const results=query?directory.filter(contact=>contact.records.some(row=>crmContactMatch(row,query))):directory;
  $("crmManualCount").textContent="("+directory.length+")";
- const size=Math.min(150,Math.max(30,Number($("crmManualPageSize")?.value||30)));
+ const size=Math.min(150,Math.max(10,Number($("crmManualPageSize")?.value||10)));
  const page=crmPageRows(results,crmManualPage,size);
  crmManualPage=page.current;
  const status=$("crmAllSearchInfo");
