@@ -210,6 +210,8 @@
 .mail-rich-image span{font-size:12px;overflow-wrap:anywhere;color:#17394a}
 .mail-rich-image button{border:1px solid #cbdde3;background:#fff;border-radius:7px;padding:4px;cursor:pointer}
 #mailRichImageButton{white-space:nowrap}
+#mailContactPane{background:white;border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:16px}#mailContactPane[hidden]{display:none}#mailContactFields .crm-manual-form{grid-template-columns:1fr}#mailContactPane .head{align-items:center;gap:8px}#mailContactPane h3{margin:0}
+@media(min-width:1280px){#brainEmailDesk.contact-open{padding-right:clamp(320px,25vw,420px)}#mailContactPane{position:fixed;right:8px;top:82px;width:clamp(300px,24vw,400px);max-height:calc(100vh - 100px);overflow:auto;z-index:6}}
 </style><style id="inbox-ai-style">
 .inbox-ai{margin:15px 0;padding:15px;border:1px solid #cddfdb;background:#f2faf8;border-radius:12px}
 .inbox-ai-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -589,7 +591,7 @@ body > .maildesk-jump-nav .btn:hover{background:#dff4f1;border-color:#66b9b0}
  <p class="hint">A IA responde automaticamente quando a conversa está em modo BOT. Se a equipe assumir, o envio manual permanece na própria Caixa de entrada. Nenhum link de pagamento será enviado.</p>
 </div>
 <div id="replyBlock" class="hidden"><label for="replyText">Resposta do operador</label><textarea id="replyText" maxlength="4000" placeholder="Escreva uma resposta somente após assumir o atendimento"></textarea><div class="actions"><button class="btn primary" id="sendReply">Enviar resposta ao usuário</button><button class="btn" id="saveNote">Registrar nota interna</button></div></div><p class="hint" id="delivery"></p></div></div></section>
-<section data-page="emails" class="screen hidden" id="brainEmailDesk">
+<section data-page="emails" class="screen hidden" id="brainEmailDesk"><aside id="mailContactPane" hidden aria-label="Cadastro de contato"><div class="head"><h3>Cadastrar contato editorial</h3><button type="button" class="btn small" id="mailContactClose">Recolher</button></div><div id="mailContactFields"></div></aside>
  <div class="eyebrow">OPERAÇÃO · ATENDIMENTO POR E-MAIL</div>
  <div class="head"><div><h1>E-mails · IA e envios</h1><p class="lead">Gestão integrada dos e-mails institucionais: leitura, análise por IA, revisão e envio autorizado.</p></div><div class="actions"><button type="button" class="btn" id="mailDeskReload">Atualizar e-mails</button></div></div>
  <div class="maildesk-tabs" role="group" aria-label="Áreas da Central de E-mails">
@@ -661,7 +663,7 @@ body > .maildesk-jump-nav .btn:hover{background:#dff4f1;border-color:#66b9b0}
    </details>
    <div id="mailDeskList" class="maildesk-list" aria-live="polite"><p class="hint">Carregando…</p></div>
   </div>
-  <div class="card maildesk-reading-pane"><div class="maildesk-reading-top"><span>PAINEL DE LEITURA</span><div class="actions"><button class="btn small primary" type="button" id="mailDeskReply" disabled>Responder</button><button class="btn small" type="button" id="mailDeskForward" disabled>Encaminhar</button><button class="btn small" type="button" id="mailDeskArchiveOne" disabled>Arquivar</button><button class="btn small" type="button" id="mailDeskTrashOne" disabled>Excluir</button><button class="btn small" type="button" id="mailDeskOpenSavedDraft" disabled>Abrir rascunho</button></div></div><h2 id="mailDeskTitle">Selecione uma conversa</h2><div id="mailDeskAutoPreview" class="maildesk-auto-preview hidden" aria-live="polite"></div><p id="mailDeskMeta" class="hint">Escolha um e-mail para analisar e responder.</p>
+  <div class="card maildesk-reading-pane"><div class="maildesk-reading-top"><span>PAINEL DE LEITURA</span><div class="actions"><button class="btn small primary" type="button" id="mailDeskReply" disabled>Responder</button><button type="button" class="btn small" id="mailContactOpen" aria-controls="mailContactPane">Cadastrar contato</button><button class="btn small" type="button" id="mailDeskForward" disabled>Encaminhar</button><button class="btn small" type="button" id="mailDeskArchiveOne" disabled>Arquivar</button><button class="btn small" type="button" id="mailDeskTrashOne" disabled>Excluir</button><button class="btn small" type="button" id="mailDeskOpenSavedDraft" disabled>Abrir rascunho</button></div></div><h2 id="mailDeskTitle">Selecione uma conversa</h2><div id="mailDeskAutoPreview" class="maildesk-auto-preview hidden" aria-live="polite"></div><p id="mailDeskMeta" class="hint">Escolha um e-mail para analisar e responder.</p>
    <div class="maildesk-toolbar"><span id="mailDeskReadBadge" class="maildesk-readbadge">Sem conversa selecionada</span><button type="button" class="btn small" id="mailDeskToggleRead" disabled>Marcar como não lido</button><span class="hint" id="mailDeskReadMeta"></span></div>
    <div class="maildesk-toolbar" id="mailDeskWorkflows">
     <button type="button" class="btn small" id="mailDeskEscalate" disabled>Encaminhar para revisão</button>
@@ -770,7 +772,7 @@ body > .maildesk-jump-nav .btn:hover{background:#dff4f1;border-color:#66b9b0}
       <textarea id="mailDeskRewritePrompt" maxlength="2000" rows="3" placeholder="Ex.: Responda de forma mais objetiva, explique as condições de alteração de autoria e não informe valores sem confirmação." style="width:100%;box-sizing:border-box"></textarea>
       <div class="actions" style="margin-top:9px"><button type="button" class="btn" id="mailDeskRewrite">Reescrever com IA</button><span class="hint" id="mailDeskRewriteStatus" role="status" aria-live="polite">A IA usará o texto atual e o histórico desta conversa. A nova versão ficará disponível para sua revisão.</span></div>
     </div>
-    <div class="actions"><button type="button" class="btn primary" id="mailDeskApprove">Autorizar envio</button><button type="button" class="btn" id="mailDeskSaveDraft">Salvar rascunho</button><button type="button" class="btn" id="mailDeskCopy">Copiar texto</button><button type="button" class="btn" id="mailDeskCloseDraft">Fechar editor</button></div>
+    <div class="actions"><button type="button" class="btn primary" id="mailDeskApprove">Autorizar envio</button><button type="button" class="btn" id="mailDeskSaveDraft">Salvar rascunho</button><button type="button" class="btn small" id="draftContactOpen" aria-controls="mailContactPane">Cadastrar contato</button><button type="button" class="btn" id="mailDeskCopy">Copiar texto</button><button type="button" class="btn" id="mailDeskCloseDraft">Fechar editor</button></div>
     <p class="hint">O envio exige confirmação explícita. A IA não dispara mensagens por conta própria. A formatação HTML é armazenada junto com uma versão em texto simples; a entrega formatada depende de suporte no executor SMTP do cPanel.</p>
    </div><div id="mailDeskSendStatus" class="notice hidden" aria-live="polite"></div>
   </div>
@@ -879,7 +881,7 @@ body > .maildesk-jump-nav .btn:hover{background:#dff4f1;border-color:#66b9b0}
  <span class="hint" id="crmExportAllInfo" role="status" aria-live="polite"></span>
 </div>
 <section class="crm-manual-panel"><h3>Cadastrar contato editorial</h3><p>Cadastre e-mail e WhatsApp. O registro não ativa o envio nem comprova autoria.</p>
-<form id="crmManualContactForm" class="crm-manual-form">
+<span id="contactFormHome" hidden></span><form id="crmManualContactForm" class="crm-manual-form">
 <label>E-mail do contato<input id="crmManualEmail" type="email" required maxlength="254" autocomplete="off" placeholder="autor@instituicao.br"></label>
 <label>WhatsApp com DDI e DDD<input id="crmManualPhone" type="tel" required maxlength="22" placeholder="+5533999999999"></label>
 <button class="btn" type="submit" id="crmManualSave">Salvar contato</button>
@@ -1299,7 +1301,7 @@ async function brainRestoreSession(){
   }
  }
 }
-async function logout(){
+async function logout(){closeMailContact();$("crmManualContactForm").reset();$("crmManualFeedback").textContent="";
  const priorAccessToken=token;
  clearAcademyRegistration();
  brainClearStoredSession();
@@ -1343,7 +1345,7 @@ async function brainKeepSessionAlive(){
 setInterval(brainKeepSessionAlive,60000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)brainKeepSessionAlive()});
 
-function show(page){if(!token)return;
+function show(page){if(!token)return;if(page!=="emails")closeMailContact();
  const shortcut=["academy","editora","plagia"].includes(page)?page:"";if(shortcut){page="inbox";$("inboxFilter").value=shortcut} const service="";
  const screen=service?"editorialwa":page;
  for(const x of document.querySelectorAll("[data-page]"))x.classList.toggle("hidden",x.dataset.page!==screen);for(const x of document.querySelectorAll(".nav button"))x.classList.toggle("active",x.dataset.screen===page);for(const x of document.querySelectorAll("[data-mobile-screen]")){x.classList.toggle("active",x.dataset.mobileScreen===page);x.setAttribute("aria-current",x.dataset.mobileScreen===page?"page":"false")};$("crumb").textContent=names[page];$("sidebar").classList.remove("open");$("overlay").classList.remove("show");say("");if(page==="overview")overview();if(page==="inbox")inbox();if(page==="emails")mailDeskLoad();if(page==="contacts")contactLoad();if(page==="academy")academy();if(page==="journals")renderJournals();if(page==="notifications")notifications();if(page==="marketing")marketing();if(screen==="editorialwa"){$("crmNextRecords").append($("editorialContactService"));openWhatsAppInbox(service)}if(page==="ai")strategicBrainLoad()}
@@ -1841,7 +1843,8 @@ async function crmManualSave(e){
   const msg=requested?"Pedido do autor registrado. Vínculo e autoria ainda aguardam conferência no OJS.":
       result.created?"Contato administrativo cadastrado.":"Contato existente, sem duplicação.";
   $("crmManualContactForm").reset();
-  feedback.textContent=msg+" Atualizando a lista em segundo plano…";
+  feedback.textContent=msg;
+  if(!document.querySelector('[data-page="editorialwa"]:not(.hidden)'))return;
   // The contact is already saved. Do not block the form on full CRM/Meta refresh.
   Promise.resolve().then(()=>editorialWa()).then(()=>{
    if($("crmManualFeedback"))$("crmManualFeedback").textContent=msg;
@@ -5361,12 +5364,16 @@ $("mailAutoPilotScan").onclick=mailPilotStats;
 $("mailAutoPilotTest").onclick=()=>mailPilotRenderResult(mailPilotClassify($("mailAutoPilotQuestion").value),"Teste manual");
 $("mailDeskAutoPilot").addEventListener("toggle",()=>{if($("mailDeskAutoPilot").open)mailPilotStats()});
 
+let mailboxListRevision=0,mailboxLoadingView=null;
 async function mailDeskLoad(){
+ const view=$("mailDeskFilter").value,session=editorialUserId;
+ if(MAILDESK.loading&&mailboxLoadingView===view)return;
+ const revision=++mailboxListRevision;mailboxLoadingView=view;MAILDESK.loading=true;
  if(!MAILDESK_TRAINING.loaded)mailDeskTrainingLoad();
- if(MAILDESK.loading)return;MAILDESK.loading=true;
  $("mailDeskStatus").textContent="Consultando mensagens institucionais…";
  try{
-  const data=await mailDeskCall("list",{view:$("mailDeskFilter").value});
+  const data=await mailDeskCall("list",{view});
+  if(revision!==mailboxListRevision||!token||session!==editorialUserId||view!==$("mailDeskFilter").value)return;
   MAILDESK.threads=data.threads||[];
   MAILDESK.mailbox=data.mailbox||null;
   if($("mailDeskAutoPilot").open)mailPilotStats();
@@ -5381,9 +5388,9 @@ async function mailDeskLoad(){
    " · SMTP "+(MAILDESK.mailbox?.smtp_enabled?(MAILDESK.mailbox?.sync_enabled?"habilitado para envio revisado":"homologado; aguardando conciliação IMAP"):"desativado")+
    " · "+(MAILDESK.mailbox?.sync_enabled?"Sincronização IMAP saudável":"⚠ Sincronização IMAP com alerta; verifique o diagnóstico")+" · Janela móvel: até 300 conversas desta categoria; registros anteriores preservados.";
   mailDeskListRender();
-  if(MAILDESK.selected&&MAILDESK.threads.some(t=>t.id===MAILDESK.selected)&&!MAILDESK.draftDirty)await mailDeskOpen(MAILDESK.selected,{refresh:true});
+  if(MAILDESK.selected&&MAILDESK.threads.some(t=>t.id===MAILDESK.selected)&&!MAILDESK.request&&!MAILDESK.activeDraft&&!MAILDESK.draftDirty)await mailDeskOpen(MAILDESK.selected,{refresh:true});
  }catch(err){$("mailDeskStatus").textContent="Não foi possível carregar a Central de E-mails: "+err.message;mailDeskNotice(err.message,"error")}
- finally{MAILDESK.loading=false}
+ finally{if(revision===mailboxListRevision){MAILDESK.loading=false;mailboxLoadingView=null}}
 }
 
 function mailDeskDuration(minutes){
@@ -5684,9 +5691,12 @@ async function mailDeskSetRead(read){
   mailDeskNotice("Leitura registrada no Brain; sincronização com o Roundcube será concluída pelo executor IMAP do cPanel.");
  }catch(e){mailDeskNotice("Falha ao registrar leitura: "+e.message,"error")}
 }
+let mailThreadRevision=0;
 async function mailDeskOpen(id,options={}){
+ if(id===MAILDESK.selected&&(MAILDESK.request||MAILDESK.draftDirty))return;
  if(MAILDESK.draftDirty&&id!==MAILDESK.selected&&!confirm("Há alterações de rascunho não salvas. Descartar as alterações e abrir outra mensagem?"))return;
  MAILDESK.draftDirty=false;
+ const revision=++mailThreadRevision,session=editorialUserId;
  MAILDESK.selected=id;MAILDESK.activeDraft=null;MAILDESK.request=null;MAILDESK.lastDraft=null;
  mailDeskListRender();
  $("mailDeskHistory").replaceChildren(elem("p","Carregando mensagens…","hint"));
@@ -5698,7 +5708,7 @@ async function mailDeskOpen(id,options={}){
  $("mailDeskNotes").classList.add("hidden");$("mailDeskGenerate").disabled=true;
  try{
   const data=await mailDeskCall("thread",{thread_id:id});
-  if(id!==MAILDESK.selected)return;
+  if(id!==MAILDESK.selected||revision!==mailThreadRevision||session!==editorialUserId||!token)return;
   const t=data.thread;const r=MAILDESK.threads.find(x=>x.id===id);
   // A human operator viewing the message counts as reading it in the Brain.
   // Refresh polling must never trigger another read transition.
@@ -5774,7 +5784,7 @@ async function mailDeskOpen(id,options={}){
    mailDeskDrawDraft(autoDraft,auto?.evidence?.notes||"Resposta preparada antecipadamente. Revise todos os dados antes de enviar.");
    $("mailDeskDraftState").textContent=auto?.status==="REVIEW"?"IA antecipada · verificação obrigatória":"IA antecipada · pronta para revisão";
   }
-  if(r?.unread&&!options.refresh){try{await mailDeskCall("mark_read",{thread_id:id,read:true});r.unread=false;mailDeskListRender();$("mailDeskReadBadge").textContent="✓ Lido no Brain";$("mailDeskReadBadge").classList.remove("unread");$("mailDeskToggleRead").textContent="Marcar como não lido";}catch(e){mailDeskNotice("Não foi possível marcar como lido: "+e.message,"warn")}}
+
  }catch(err){mailDeskNotice("Falha ao carregar: "+err.message,"error")}
 }
 function mailRichPlain(){
@@ -6129,10 +6139,14 @@ async function mailDeskCollectorCheck(){
  }catch(err){field.textContent="Diagnóstico indisponível: "+err.message}
  finally{button.disabled=false}
 }
+let lightRefreshBusy=false;
 async function mailDeskLightRefresh(){
- if(!token || document.hidden || MAILDESK.loading || !document.querySelector('[data-page="emails"]:not(.hidden)'))return;
+ if(!token || lightRefreshBusy || document.hidden || MAILDESK.loading || !document.querySelector('[data-page="emails"]:not(.hidden)'))return;
  try{
-  const d=await mailDeskCall("list",{view:$("mailDeskFilter").value});
+  lightRefreshBusy=true;
+  const view=$("mailDeskFilter").value,user=editorialUserId,revision=mailboxListRevision;
+  const d=await mailDeskCall("list",{view});
+  if(!token||revision!==mailboxListRevision||user!==editorialUserId||view!==$("mailDeskFilter").value||MAILDESK.loading)return;
   const previousStatus=MAILDESK.threads.find(t=>t.id===MAILDESK.selected)?.auto_prep?.status||null;
   MAILDESK.threads=d.threads||[];
   MAILDESK.mailbox=d.mailbox||null;
@@ -6145,11 +6159,11 @@ async function mailDeskLightRefresh(){
    " · janela móvel de 300 conversas · atualização automática a cada 15 s.";
   mailDeskListRender(); // Never overwrite an operator's edited draft.
   const current=MAILDESK.threads.find(t=>t.id===MAILDESK.selected);
-  if(current&&!MAILDESK.activeDraft&&!MAILDESK.draftDirty&&
+  if(current&&!MAILDESK.request&&!MAILDESK.activeDraft&&!MAILDESK.draftDirty&&
      previousStatus!==current.auto_prep?.status&&["READY","REVIEW"].includes(current.auto_prep?.status)){
     await mailDeskOpen(current.id,{refresh:true}); // Show newly completed preview without another click.
   }
- }catch(err){$("mailDeskStatus").textContent="Atualização de e-mails indisponível: "+err.message}
+ }catch(err){$("mailDeskStatus").textContent="Atualização de e-mails indisponível: "+err.message}finally{lightRefreshBusy=false}
 }
 setInterval(mailDeskLightRefresh,15000);
 
@@ -6305,6 +6319,19 @@ $("crmNextOpenCare").addEventListener("click",crmNextOpenCare);
 $("crmNextStartCare").addEventListener("click",crmNextOpenCare);
 $("crmNextProfile").addEventListener("click",e=>{if(e.target.closest("button[data-crmnextcare]"))crmNextOpenCare()});
 $("crmNextExport").addEventListener("click",crmNextExportAudit);
+function openMailContact(){
+ const form=$("crmManualContactForm");
+ $("mailContactFields").append(form,$("crmManualFeedback"));
+ $("mailContactPane").hidden=false;$("brainEmailDesk").classList.add("contact-open");
+ $("crmManualEmail").focus();
+}
+function closeMailContact(){
+ if($("mailContactPane").hidden)return;
+ $("contactFormHome").after($("crmManualContactForm"),$("crmManualFeedback"));
+ $("mailContactPane").hidden=true;$("brainEmailDesk").classList.remove("contact-open");
+}
+$("mailContactOpen").onclick=$("draftContactOpen").onclick=openMailContact;
+$("mailContactClose").onclick=closeMailContact;
 $("crmManualContactForm").addEventListener("submit",crmManualSave);
 $("crmExportAllCsv").addEventListener("click",()=>crmDownloadAllRegistered("csv"));
 $("crmExportAllXls").addEventListener("click",()=>crmDownloadAllRegistered("xls"));
