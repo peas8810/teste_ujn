@@ -852,7 +852,7 @@ body > .maildesk-jump-nav .btn:hover{background:#dff4f1;border-color:#66b9b0}
     <div class="crm-next-bottom"><div class="crm-next-bottom-heading"><div><strong>Auditoria de notificações</strong><p>Eventos, parâmetros reais do modelo e horários registrados pela Meta. O texto fixo do modelo não é armazenado no banco.</p></div><button id="crmNextExport" class="crm-next-ghost">Exportar histórico CSV</button></div><div class="crm-next-tablewrap" id="crmNextAudit"></div></div>
   </div>
   <div id="crmNextReports" class="hidden"></div>
-  <div id="crmNextRecords" class="hidden">
+  <div id="crmNextRecords" class="hidden"><section class="crm-manual-panel"><h3>Envios do PlagIA e da Editora</h3><div id="serviceNoticeLedger" style="overflow:auto;max-height:420px"></div></section>
 <details id="plagiaContacts" class="crm-manual-panel" style="margin-bottom:12px" hidden>
  <summary>Contatos do cadastro PlagIA</summary>
  <p class="hint">E-mail confirmado e WhatsApp informado para acompanhamento do cadastro.</p>
@@ -2025,8 +2025,10 @@ function crmNextContacts(d){
  const chatPhones=new Map((d.chats||[]).map(x=>[x.id,crmNextPhone(x.phone)]));
  for(const x of d.chats||[]){const o=join(x.phone);if(o)o.chats.push(x)}
  for(const x of d.central_messages||[]){
+  if(d.notices&&(x.source==="PlagIA"||((x.source==="Editora"||x.source==="Editora · Cotação")&&d.notices.some(n=>n.provider_id&&n.provider_id===x.provider_id)))&&x.sender!=="CUSTOMER")continue;
   const o=join(chatPhones.get(x.conversation_id));if(!o)continue;o.central_messages=o.central_messages||[];o.central_messages.push(x);
  }
+ for(const n of d.notices||[]){const o=join(n.phone);if(!o)continue;(o.noticeServices??=new Set()).add(n.service);(o.central_messages??=[]).push({sender:"BOT",source:noticeLabel(n),created_at:n.recorded_at,body:noticeText(n),delivery_state:n.status+" · "+stamp(n.status_at)});}
  for(const x of d.crm||[]){const o=join(x.phone);if(o)o.crm.push(x)}
  const byRecipient=new Map((d.recipients||[]).map(x=>[x.id,crmNextPhone(x.phone_e164)]));
  for(const x of d.deliveries||[]){const key=byRecipient.get(x.recipient_id);if(key){const o=map.get(key);if(o)o.messages.push(x)}}
@@ -2038,7 +2040,7 @@ function crmNextContacts(d){
   o.active=o.recipients.some(r=>r.consent_at&&r.verified_at&&!r.revoked_at);
   o.latest=Math.max(0,...o.messages.map(x=>Date.parse(x.created_at||0)||0),...o.inbound.map(x=>Date.parse(x.time||0)||0),...(o.central_messages||[]).map(x=>Date.parse(x.created_at||0)||0),...o.requests.map(x=>Date.parse(x.accepted_at||x.created_at||0)||0));
   o.latest=Math.max(o.latest,...o.ecosystem.map(x=>Date.parse(x.at)||0),...o.chats.map(x=>Date.parse(x.updated_at)||0));
-  o.services=[...new Set([
+  o.services=[...new Set([...(o.noticeServices||[]),
    ...o.ecosystem.map(x=>x.service),...o.chats.filter(x=>crmEcosystemNames[x.service_id]).map(x=>x.service_id),
    ...(o.requests.length||o.recipients.length||o.chats.some(x=>x.service_id==="revistas")?["revistas"]:[])
   ])];
@@ -2165,7 +2167,7 @@ function crmNextDrawThread(d,contact){
    }
    bubble.append(foot);
   }else{
-   const actor=x.source==="PlagIA"?"PlagIA · WhatsApp · modelo aprovado":x.kind==="in"?"Resposta recebida do contato":x.sender==="BOT"?"Assistente UJN":x.sender==="AGENT"?"Atendente humano":"Central UJN";
+   const actor=x.source==="Editora"?"Editora · WhatsApp":x.source==="PlagIA"?"PlagIA · WhatsApp · modelo aprovado":x.kind==="in"?"Resposta recebida do contato":x.sender==="BOT"?"Assistente UJN":x.sender==="AGENT"?"Atendente humano":"Central UJN";
    bubble.classList.toggle("out",x.kind==="central"&&(x.sender==="BOT"||x.sender==="AGENT"));
    if(x.source==="PlagIA"){
     const state=x.read_at?"LIDA":x.delivered_at?"ENTREGUE":x.failed_at?"FALHA DE ENTREGA":x.sent_at?"ENVIADA":x.delivery_state||"PENDENTE";
@@ -2360,6 +2362,16 @@ function openWhatsAppInbox(service){
  if(crmNextData)crmNextRender(crmNextData);
  editorialWa();
 }
+async function serviceNoticeFeed(){
+ const access=await brainEnsureAccess(), rows=[];
+ for(let offset=0;;offset+=100){
+  const r=await fetch(BASE+"/rest/v1/rpc/ujn_service_notice_feed",{method:"POST",cache:"no-store",headers:{apikey:PUB,authorization:"Bearer "+access,"content-type":"application/json"},body:JSON.stringify({p_offset:offset})});
+  if(!r.ok)throw Error("Falha ao consultar os avisos de serviço.");
+  const page=await r.json();rows.push(...page);if(page.length<100)return rows;
+ }
+}
+function noticeText(n){return [n.body,n.reference,n.reconstructed?"Histórico reconstruído":""].filter(Boolean).join(" · ")}
+function noticeLabel(n){return n.service==="plagia"?"PlagIA":"Editora"}
 async function editorialWa(){
  // Reuse a single in-flight request; prevents 30-second polling from overlapping a save or manual refresh.
  if(editorialWaInFlight)return editorialWaInFlight;
@@ -2368,9 +2380,9 @@ async function editorialWa(){
   if(!editorialCache)root.replaceChildren(elem("p","Consultando registros…"));
   try{
    const session=editorialUserId;
-   const [data,ecosystem]=await Promise.all([editorialCall("?data=1"),crmEcosystemContacts()]);
+   const [data,ecosystem,notices]=await Promise.all([editorialCall("?data=1"),crmEcosystemContacts(),serviceNoticeFeed().catch(()=>null)]);
    if(!token||editorialUserId!==session)return;
-   const d={...data,ecosystem_contacts:ecosystem.rows,ecosystem_failures:ecosystem.failed};
+   const d={...data,notices,ecosystem_contacts:ecosystem.rows,ecosystem_failures:ecosystem.failed};
    editorialCache=d;
    renderEditorial(d);
    crmNextRender(d);
@@ -2456,6 +2468,7 @@ function editorialActivationEditOpen(id){
 }
 
 function renderEditorial(d){
+ const ledger=$("serviceNoticeLedger");if(d.notices)makeEditorialTable(ledger,["Data","Serviço","WhatsApp","Mensagem / referência","Situação","Data da situação"],d.notices.map(n=>[stamp(n.recorded_at),noticeLabel(n),n.phone||"Sem vínculo",noticeText(n),n.status,stamp(n.status_at)]));else ledger.textContent="Falha ao consultar os avisos de serviço.";
  const req=d.requests||[],recipient=d.recipients||[],events=new Map((d.events||[]).map(v=>[v.id,v])),recipients=new Map(recipient.map(v=>[v.id,v]));
  crmRender(d);
  const journal=$("editorialJournal").value,search=$("editorialSearch").value.toLowerCase().trim();
@@ -2597,17 +2610,19 @@ async function editorialLoadServiceChat(){
  const box=$("editorialChatMessages");box.replaceChildren();
  editorialServiceChat=thread;
  void loadOperatorInvite(request);
- if(!thread){box.append(elem("p","Nenhuma conversa registrada neste serviço.","hint"));editorialServiceControls();return;}
+ 
  try{
-  const details=await call({action:"detail",id:thread.id});
+  const details=thread?await call({action:"detail",id:thread.id}):{messages:[]};
   if(request!==editorialChatRevision)return;
-  editorialServiceChat={...thread,...details.conversation};
-  for(const m of details.messages||[]){
+  editorialServiceChat=thread?{...thread,...details.conversation}:null;
+  const notices=(editorialCache.notices||[]).filter(n=>n.phone&&canonicalPhone(n.phone)===canonicalPhone(editorialServicePhone)&&(!editorialServiceSector||n.service===editorialServiceSector));
+  const timeline=[...(details.messages||[]),...notices.map(n=>({sender:"SYSTEM",created_at:n.recorded_at,body:noticeLabel(n)+" · "+noticeText(n)+" · "+n.status+" · "+stamp(n.status_at)}))].sort((a,b)=>Date.parse(a.created_at)-Date.parse(b.created_at));
+  for(const m of timeline){
    const item=elem("div",undefined,"msg "+m.sender);
    item.style.marginBottom="8px";item.append(elem("strong",m.sender==="CUSTOMER"?"Autor":m.sender==="AGENT"?"Atendente":m.sender==="BOT"?"Assistente UJN":"Sistema"));
    item.append(elem("div",m.body||"(sem texto)"),elem("small",stamp(m.created_at)));box.append(item);
   }
-  if(!(details.messages||[]).length)box.append(elem("p","Conversa sem mensagens.","hint"));
+  if(!timeline.length)box.append(elem("p","Conversa sem mensagens.","hint"));
   box.scrollTop=box.scrollHeight;
  }catch(e){box.append(elem("p","Não foi possível consultar o atendimento: "+e.message,"notice error"))}
  editorialServiceControls();
