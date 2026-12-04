@@ -2203,8 +2203,11 @@ function crmNextDrawProfile(d,c){
   field("Etapa consultada no OJS",String(freshest.stage_id??"Não disponível")+" · Última atividade: "+crmNextLocal(freshest.date_last_activity));
  }
  const accepted=c.requests.map(x=>x.accepted_at).filter(Boolean).sort()[0];field("Aceite",accepted?crmNextLocal(accepted):"Não identificado");
- const latestDelivery=c.messages.filter(x=>x.delivered_at).sort((a,b)=>Date.parse(b.delivered_at)-Date.parse(a.delivered_at))[0];
+ const deliveryHistory=[...c.messages,...(c.central_messages||[])];
+ const latestDelivery=deliveryHistory.filter(x=>x.delivered_at).sort((a,b)=>Date.parse(b.delivered_at)-Date.parse(a.delivered_at))[0];
  field("Última entrega confirmada",latestDelivery?crmNextLocal(latestDelivery.delivered_at):"Nenhuma");
+ const latestRead=deliveryHistory.filter(x=>x.read_at).sort((a,b)=>Date.parse(b.read_at)-Date.parse(a.read_at))[0];
+ field("Última leitura confirmada",latestRead?crmNextLocal(latestRead.read_at):"Nenhuma");
  const meta=crmMetaFor(d,"+"+c.phone);
  field("Prioridade",meta.priority||"NORMAL");
  if(meta.labels?.length)field("Etiquetas",meta.labels.join(", "));
