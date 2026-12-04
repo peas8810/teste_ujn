@@ -4967,7 +4967,7 @@ async function mailDeskCall(action,data={}){
   headers:{"content-type":"application/json","authorization":"Bearer "+token},
   body:JSON.stringify({action,...data})});
  const v=await r.json().catch(()=>({}));
- if(!r.ok)throw Error(v.error==="operator_auth_required"?
+ if(!r.ok)throw Error(v.error==="operator_check_unavailable"?"Verificação da sessão temporariamente indisponível.":v.error==="operator_session_invalid"?"Sessão expirada. Entre novamente no Brain.":v.error==="operator_auth_required"?
   "Seu usuário não possui a permissão de e-mail no Brain. Verifique o cadastro UJN vinculado ao mesmo e-mail do Academy.":
   v.error==="auto_draft_stale_new_inbound"?"A resposta antecipada foi preparada para uma mensagem anterior. Revise o novo e-mail e gere uma resposta atualizada antes de autorizar.":
   v.error==="smtp_images_worker_update_required"?"Imagens salvas. O envio com prints ainda precisa da atualização do executor SMTP do cPanel; nenhum e-mail foi autorizado.":
@@ -6090,7 +6090,8 @@ async function mailDeskApprove(){
  }catch(err){mailDeskNotice("A autorização não foi gravada: "+err.message,"error");$("mailDeskApprove").disabled=false}
 }
 async function mailDeskPollStatus(){
- const rid=MAILDESK.request;if(!rid||!token)return;
+ const rid=MAILDESK.request;if(!rid||!token||mailDeskStatusBusy)return;
+ mailDeskStatusBusy=true;
  try{
   const out=await mailDeskCall("send_status",{request_id:rid});
   if(rid!==MAILDESK.request)return;
@@ -6109,7 +6110,7 @@ async function mailDeskPollStatus(){
   }
   else if(["FAILED","UNKNOWN","CANCELLED"].includes(state)){mailDeskNotice("Envio com status "+state+". Verifique o log e não repita antes de conciliar.","error");MAILDESK.request=null;}
   else mailDeskNotice(state==="QUEUED"?"Resposta aprovada e colocada na fila. Aguardando o executor SMTP; a conclusão será informada automaticamente.":state==="CLAIMED"?"Enviando pelo servidor institucional…":"Solicitação "+state+". Aguardando execução supervisionada do SMTP.");
- }catch(err){mailDeskNotice("Não foi possível consultar o envio: "+err.message,"error")}
+ }catch(err){if(rid===MAILDESK.request&&token)mailDeskNotice("Autorização registrada. "+err.message+" A Central consultará novamente o status deste mesmo envio.","warn")}finally{mailDeskStatusBusy=false}
 }
 async function mailDeskCollectorCheck(){
  const field=$("mailDeskCollectorStatus"),button=$("mailDeskCollectorCheck");button.disabled=true;field.textContent="Consultando histórico do coletor…";
@@ -6217,7 +6218,7 @@ $("mailDeskRewrite").onclick=mailDeskRewrite;
 $("mailDeskApprove").onclick=mailDeskApprove;
 $("mailDeskCopy").onclick=async()=>{try{const plain=mailRichPlain(),html=$("mailDeskRichEditor").innerHTML;if(navigator.clipboard.write&&window.ClipboardItem){await navigator.clipboard.write([new ClipboardItem({"text/plain":new Blob([plain],{type:"text/plain"}),"text/html":new Blob([html],{type:"text/html"})})])}else await navigator.clipboard.writeText(plain);mailDeskNotice("Texto copiado.");}catch{mailDeskNotice("Selecione o texto para copiar manualmente.","warn")}};
 $("aiToMailDesk").onclick=()=>show("emails");
-let mailDeskStatusBusy=false;setInterval(async()=>{if(!token||!MAILDESK.request||document.hidden||mailDeskStatusBusy)return;mailDeskStatusBusy=true;try{await mailDeskPollStatus()}finally{mailDeskStatusBusy=false}},3000);
+let mailDeskStatusBusy=false;setInterval(async()=>{if(!token||!MAILDESK.request||document.hidden)return;await mailDeskPollStatus()},3000);
 
 $("strategicUfFilter").onchange=strategicRenderStateTrend;
 $("strategicRefreshDecisions").onclick=strategicDecisionTree;
