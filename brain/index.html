@@ -2068,9 +2068,10 @@ function crmNextRender(d){
  $("crmNextLastSync").textContent=last?"OJS consultado: "+crmNextLocal(last):"OJS ainda sem consulta";
  $("crmNextLastSync").title="A página atualiza o histórico da Meta a cada 30 segundos. A consulta ao OJS ocorre a cada 5 minutos.";
  const contacts=crmNextContacts(d);
- const sent=(d.deliveries||[]).filter(x=>x.state==="SENT"||x.state==="DELIVERED"||x.delivered_at);
- const delivered=(d.deliveries||[]).filter(x=>x.delivered_at);
- const read=(d.deliveries||[]).filter(x=>x.read_at);
+ const noticeHistory=[...(d.deliveries||[]),...(d.central_messages||[]).filter(x=>x.source==="PlagIA")];
+ const sent=noticeHistory.filter(x=>x.state==="SENT"||x.state==="DELIVERED"||x.accepted_at||x.delivered_at);
+ const delivered=noticeHistory.filter(x=>x.delivered_at);
+ const read=noticeHistory.filter(x=>x.read_at);
  const failed=(d.deliveries||[]).filter(x=>["FAILED","BLOCKED"].includes(x.state));
  const cards=[["Contatos",contacts.length,"Com telefone registrado"],["Ativos",contacts.filter(x=>x.active).length,"Vinculados ao OJS"],["Mensagens aceitas",sent.length,"Provedor Meta"],["Entregues",delivered.length,"Confirmadas pela Meta"],["Lidas",read.length,"Confirmação recebida"]];
  $("crmNextThreadSub").title="Histórico registrado, com Meta e Central UJN";
@@ -2166,7 +2167,12 @@ function crmNextDrawThread(d,contact){
   }else{
    const actor=x.source==="PlagIA"?"PlagIA · WhatsApp · modelo aprovado":x.kind==="in"?"Resposta recebida do contato":x.sender==="BOT"?"Assistente UJN":x.sender==="AGENT"?"Atendente humano":"Central UJN";
    bubble.classList.toggle("out",x.kind==="central"&&(x.sender==="BOT"||x.sender==="AGENT"));
-   bubble.append(crmNextNode("div",actor,"source"));
+   if(x.source==="PlagIA"){
+    const state=x.read_at?"LIDA":x.delivered_at?"ENTREGUE":x.failed_at?"FALHA DE ENTREGA":x.sent_at?"ENVIADA":x.delivery_state||"PENDENTE";
+    const style=state==="LIDA"?"blue":state==="ENTREGUE"?"good":/FALHA|REJEITADA|BLOQUEADA/.test(state)?"bad":state==="ACEITA PELA META"||state==="ENVIADA"?"blue":"warn";
+    const head=crmNextNode("div",null,"source");
+    head.append(crmNextNode("span",actor),crmNextNode("span",(state==="LIDA"?"✓✓ ":state==="ENTREGUE"?"✓✓ ":"")+state,"crm-next-tag "+style));bubble.append(head);
+   }else bubble.append(crmNextNode("div",actor,"source"));
    bubble.append(crmNextNode("div",x.body||"(mensagem sem texto)","content"));
    const status=x.delivery_state?" · "+x.delivery_state:"";
    if(x.source==="PlagIA"){
