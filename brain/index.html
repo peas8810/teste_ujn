@@ -2197,7 +2197,7 @@ function crmNextDrawProfile(d,c){
  const body=crmNextNode("div",null,"crm-next-profile-body");body.append(crmNextNode("div",c.displayName||c.author,"crm-next-profile-name"));
  const field=(label,value)=>{body.append(crmNextNode("div",label,"crm-next-profile-key"),crmNextNode("div",value||"Não registrado","crm-next-profile-value"))};
  field("WhatsApp","+"+c.phone);
- for(const request of c.requests){const actions=elem("div",undefined,"actions");actions.append(elem("span",[request.email,request.journal_code,request.submission_id].filter(Boolean).join(" · ")));const edit=elem("button","Editar cadastro","btn small");edit.onclick=()=>{crmNextSwitchTab("records");editorialActivationEditOpen(request.id)};actions.append(edit);if(request.status!=="VERIFIED"){const bind=elem("button","Vincular artigo","btn small");bind.onclick=()=>editorialLink(request.id);actions.append(bind)}body.append(actions)}
+ for(const request of c.requests){const actions=elem("div",undefined,"actions");actions.append(elem("span",[request.email,request.journal_code,request.submission_id].filter(Boolean).join(" · ")));const edit=elem("button","Editar cadastro","btn small");edit.onclick=()=>{crmNextSwitchTab("records");editorialActivationEditOpen(request.id)};actions.append(edit);if(request.status!=="VERIFIED"){const bind=elem("button","Vincular artigo","btn small");bind.onclick=()=>editorialLink(request.id,bind);actions.append(bind)}body.append(actions)}
  if(c.services.includes("academy")){const portal=elem("a","Abrir portal Academy");portal.href="https://www.protocolo.me/academy/";portal.target="_blank";portal.rel="noopener";body.append(portal)}
  if(c.author!=="Contato registrado")field("E-mail",c.author);
  if(c.services.length)field("Serviços",c.services.map(key=>crmEcosystemNames[key]||"Revistas").join(", "));
@@ -2324,7 +2324,8 @@ $("waV2Test").addEventListener("click",waV2Simulate);
 $("waTrainingOpen").addEventListener("click",()=>{show("ai");setTimeout(()=>{const panel=$("aiHumanExamples");if(panel)panel.scrollIntoView({behavior:"smooth",block:"center"})},180)});
 $("waV2LoadReviews").addEventListener("click",waV2ReviewList);
 
-let editorialWaInFlight=null;
+let editorialWaInFlight=null,editorialLinkRevision=0;
+const pendingArticleLinks=new Set();
 function openWhatsAppInbox(service){
  const scope=service==="editora"||service==="academy"||service==="plagia"?service:"";
  const copy={
@@ -2359,9 +2360,10 @@ async function editorialWa(){
   const root=$("editorialStats");
   if(!editorialCache)root.replaceChildren(elem("p","Consultando registros…"));
   try{
-   const session=editorialUserId;
+   const session=editorialUserId,linkRevision=editorialLinkRevision;
    const [data,ecosystem,notices]=await Promise.all([editorialCall("?data=1"),crmEcosystemContacts(),serviceNoticeFeed().catch(()=>null)]);
    if(!token||editorialUserId!==session)return;
+   if(linkRevision!==editorialLinkRevision)return;
    const d={...data,notices,ecosystem_contacts:ecosystem.rows,ecosystem_failures:ecosystem.failed};
    editorialCache=d;
    renderEditorial(d);
@@ -2454,24 +2456,28 @@ function centralRows(d){
  const ordinary=(d.central_messages||[]).filter(m=>["AGENT","BOT"].includes(m.sender)&&!["PlagIA","Editora","Editora · Cotação","Academy"].includes(m.source)).map(m=>{const chat=chats.get(m.conversation_id)||{};return {service:chat.service_id,phone:chat.phone,body:m.body,recorded_at:m.created_at,status:m.read_at?"Lida":m.delivered_at?"Entregue":m.delivery_state==="SENT"?"Aceita pela Meta":m.delivery_state||"Sem confirmação",status_at:m.read_at||m.delivered_at||m.sent_at||m.accepted_at};});
  return [...editorial,...ordinary,...(d.notices||[])].filter(x=>centralInPeriod(x.recorded_at)&&(!$("crmNextSource").value||x.service===$("crmNextSource").value)).sort((a,b)=>Date.parse(b.recorded_at)-Date.parse(a.recorded_at));
 }
-function renderEditorial(d){
- const ledger=$("serviceNoticeLedger");makeEditorialTable(ledger,["Data","Serviço","WhatsApp","Mensagem / referência","Situação","Data da situação"],centralRows(d).map(n=>[stamp(n.recorded_at),noticeLabel(n),n.phone||"Sem vínculo",noticeText(n),n.status,n.status_at?stamp(n.status_at):"—"]));if(!d.notices)ledger.prepend(elem("p","Avisos de serviço temporariamente indisponíveis.","hint"));
- const req=d.requests||[],recipient=d.recipients||[],events=new Map((d.events||[]).map(v=>[v.id,v])),recipients=new Map(recipient.map(v=>[v.id,v]));
- crmRender(d);
+function renderEditorialContacts(d){
+ const req=d.requests||[];
  const journal=$("editorialJournal").value,search=$("editorialSearch").value.toLowerCase().trim();
  const filtered=req.filter(r=>(!journal||r.journal_code===journal)&&(!search||crmContactMatch(r,search)));
  const pageSize=Math.min(150,Math.max(30,Number($("editorialPageSize")?.value||30)));
  const page=crmPageRows(filtered,crmActivationPage,pageSize);crmActivationPage=page.current;
  const contacts=page.visible.map(r=>{
-  const button=elem("button","Vincular artigo","btn small");button.dataset.request=r.id;button.disabled=r.status==="VERIFIED";
+  const button=elem("button",r.journal_code&&r.submission_id?"Conferir vínculo":"Vincular artigo","btn small");button.dataset.request=r.id;button.disabled=r.status==="VERIFIED";
   button.title=r.status==="VERIFIED"?"Já habilitado":"Conferir e-mail e ID do manuscrito no OJS";
   const service=elem("button","Atender / Histórico","btn small");service.dataset.editorialphone=r.phone_e164;
  const edit=elem("button","Editar contato","btn small");edit.type="button";edit.dataset.activationedit=r.id;
  const actions=elem("div",undefined,"actions");actions.append(service,edit);if(r.status!=="VERIFIED")actions.append(button);
- return [r.email,r.phone_e164,r.journal_code?(r.journal_code+" #"+r.submission_id):"Aguardando manuscrito",stamp(r.accepted_at),r.status==="VERIFIED"?"ATIVO":"PENDENTE",actions]
+ return [r.email,r.phone_e164,r.journal_code?(r.journal_code+" #"+r.submission_id):"Aguardando manuscrito",stamp(r.accepted_at),r.status==="VERIFIED"?"ATIVO":r.journal_code&&r.submission_id?"Artigo vinculado · verificação pendente":"PENDENTE",actions]
  });
  makeEditorialTable($("editorialContacts"),["E-mail do autor","WhatsApp","Revista / Manuscrito","Aceite","Estado","Ação"],contacts);
- crmRenderPager($("editorialPager"),filtered,crmActivationPage,pageSize,n=>{crmActivationPage=n;renderEditorial(d)});
+ crmRenderPager($("editorialPager"),filtered,crmActivationPage,pageSize,n=>{crmActivationPage=n;renderEditorialContacts(d)});
+}
+function renderEditorial(d){
+ const ledger=$("serviceNoticeLedger");makeEditorialTable(ledger,["Data","Serviço","WhatsApp","Mensagem / referência","Situação","Data da situação"],centralRows(d).map(n=>[stamp(n.recorded_at),noticeLabel(n),n.phone||"Sem vínculo",noticeText(n),n.status,n.status_at?stamp(n.status_at):"—"]));if(!d.notices)ledger.prepend(elem("p","Avisos de serviço temporariamente indisponíveis.","hint"));
+ const req=d.requests||[],recipient=d.recipients||[],events=new Map((d.events||[]).map(v=>[v.id,v])),recipients=new Map(recipient.map(v=>[v.id,v]));
+ crmRender(d);
+ renderEditorialContacts(d);
  const deliveries=(d.deliveries||[]).slice(0,150).map(v=>{const e=events.get(v.event_id)||{},r=recipients.get(v.recipient_id)||{};return [stamp(v.created_at),e.journal_code||"—",e.submission_id||"—",e.event_type||"—",r.phone_e164||"—",v.read_at?"LIDO":v.delivered_at?"ENTREGUE":v.state,v.last_error_code||"—"]});
  makeEditorialTable($("editorialDeliveries"),["Data","Revista","ID","Movimentação","WhatsApp","Status","Erro"],deliveries);
  makeEditorialTable($("editorialReplies"),["Data","Telefone","Mensagem"],(d.inbound||[]).slice(0,120).map(x=>[stamp(x.created_at),x.phone,x.body]));
@@ -2668,15 +2674,31 @@ async function editorialSendService(){
  }catch(e){$("editorialReplyStatus").textContent="Falha: "+e.message}
  editorialServiceControls();
 }
-async function editorialLink(id){
- if(!editorialCache)return;
+async function editorialLink(id,button){
+ if(!editorialCache||pendingArticleLinks.has(id))return;
  const rec=editorialCache.requests.find(x=>x.id===id);if(!rec||rec.status==="VERIFIED")return;
  let journal=prompt("Qual revista possui o manuscrito? REMUNOM, RSV, RJNM, JIRRS ou NEXUS",rec.journal_code||"REMUNOM");if(journal===null)return;journal=journal.trim().toUpperCase();
  if(!["REMUNOM","RSV","RJNM","JIRRS","NEXUS"].includes(journal))return say("Revista inválida.",true);
  const val=prompt("Informe o ID do manuscrito no OJS para "+rec.email,rec.submission_id||"");if(val===null)return;
  const n=Number(val);if(!Number.isSafeInteger(n)||n<1||n>999999999)return say("Número de manuscrito inválido.",true);
  if(!confirm("Você conferiu no OJS que "+rec.email+" pertence ao manuscrito "+journal+" #"+n+" e autoriza iniciar o WhatsApp registrado?"))return;
- try{await editorialCall("?bind=1",{request_id:id,journal,submission_id:n,confirmed:true});say("Vínculo registrado. Mensagem institucional adicionada à fila de envio.");await editorialWa()}catch(e){say(e.message,true)}
+ const session=editorialUserId;
+ pendingArticleLinks.add(id);
+ if(button){button.disabled=true;button.textContent="Salvando…"}
+ try{
+  const result=await editorialCall("?bind=1",{request_id:id,journal,submission_id:n,confirmed:true});
+  if(!token||session!==editorialUserId)return;
+  editorialLinkRevision++;
+  const row=editorialCache?.requests?.find(r=>r.id===id);
+  if(row){
+   Object.assign(row,{journal_code:journal,submission_id:n});
+   if(!result.shared_phone)row.status="VERIFIED";
+   renderEditorialContacts(editorialCache);
+  }
+  say(result.shared_phone?"Artigo vinculado ao cadastro. Este WhatsApp já recebe os avisos do manuscrito.":result.queued?"Vínculo registrado. Mensagem adicionada à fila.":"Vínculo já registrado.");
+ }catch(e){say(({prior_opt_out:"O WhatsApp tem um cancelamento de autorização registrado.",conflicting_author:"Confira o titular e a autorização deste WhatsApp.",consent_not_found:"Confira o aceite e a situação deste cadastro."})[e.message]||e.message,true)}
+ finally{pendingArticleLinks.delete(id);if(button){button.disabled=false;button.textContent="Vincular artigo"}}
+
 }
 function stat(label,value){const c=elem("div",undefined,"card stat");c.append(elem("small",label),elem("strong",value));return c}
 async function overview(){const box=$("stats");box.replaceChildren();try{const d=await call({action:"operator_overview"});for(const [name,value] of [["Conversas",d.counts.conversations],["Aguardando",d.counts.waiting],["Atendimento humano",d.counts.human],["Atendimento automático",d.counts.bot]])box.append(stat(name,value));$("serviceStats").textContent=Object.entries(d.by_service||{}).map(([id,n])=>(serviceNames[id]||id)+": "+n).join("\n")||"Nenhum registro"}catch(e){say(e.message,true)}}
@@ -6255,7 +6277,7 @@ $("editorialSearch").addEventListener("input",()=>{crmActivationPage=1;if(editor
 $("crmManualPageSize").addEventListener("change",()=>{crmManualPage=1;if(editorialCache)crmManualDisplay(editorialCache)});
 $("crmAllContactSearch").addEventListener("input",()=>{crmManualPage=1;if(editorialCache)crmManualDisplay(editorialCache)});
 $("editorialPageSize").addEventListener("change",()=>{crmActivationPage=1;if(editorialCache)renderEditorial(editorialCache)});
-$("editorialContacts").addEventListener("click",e=>{const edit=e.target.closest("button[data-activationedit]");if(edit){editorialActivationEditOpen(edit.dataset.activationedit);return}const phone=e.target.closest("button[data-editorialphone]");if(phone){editorialOpenService(phone.dataset.editorialphone);return}const target=e.target.closest("button[data-request]");if(target)editorialLink(target.dataset.request)});
+$("editorialContacts").addEventListener("click",e=>{const edit=e.target.closest("button[data-activationedit]");if(edit){editorialActivationEditOpen(edit.dataset.activationedit);return}const phone=e.target.closest("button[data-editorialphone]");if(phone){editorialOpenService(phone.dataset.editorialphone);return}const target=e.target.closest("button[data-request]");if(target)editorialLink(target.dataset.request,target)});
 $("editorialCloseService").addEventListener("click",()=>{$("editorialContactService").classList.add("hidden");editorialChatRevision++;editorialServicePhone=null;editorialServiceChat=null});
 $("editorialClaimChat").addEventListener("click",editorialClaimService);
 $("editorialSendReply").addEventListener("click",editorialSendService);$("editorialManualSend").addEventListener("click",editorialSendManualNotice);$("editorialManualArticle").addEventListener("change",()=>{$("editorialManualSend").disabled=!$("editorialManualArticle").value||editorialManualSending;editorialServiceControls()});
