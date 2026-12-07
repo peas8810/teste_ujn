@@ -892,9 +892,11 @@ body > .maildesk-jump-nav .btn:hover{background:#dff4f1;border-color:#66b9b0}
 <label>Revista (opcional)<select id="crmManualJournal" style="width:100%;display:block;padding:11px;margin-top:5px;border:1px solid #c9dae0;border-radius:8px"><option value="">Sem revista identificada</option><option>REMUNOM</option><option>RSV</option><option>RJNM</option><option>JIRRS</option><option>NEXUS</option></select></label>
 <label>ID do artigo (opcional)<input id="crmManualSubmission" type="text" inputmode="numeric" placeholder="Ex.: 8427" maxlength="9"></label>
 </div>
+<label style="display:flex;gap:9px;align-items:center"><input type="checkbox" id="crmManualConfirmedOjs" style="width:auto;margin:0"><span>Conferi no OJS que este e-mail pertence ao artigo informado e confirmo a ativação das notificações editoriais.</span></label>
+<p class="hint">O artigo é salvo no cadastro. Sem confirmação de autoria, a ativação permanece pendente.</p>
 </div>
 </form><div id="crmManualFeedback" role="status" aria-live="polite"></div>
-<p class="crm-manual-warning">O superadministrador pode registrar uma autorização comprovada a pedido do autor. A autoria e o artigo ainda precisam ser conferidos no OJS antes de qualquer notificação.</p>
+<p class="crm-manual-warning">Com a autorização comprovada do autor e a conferência no OJS, o superadministrador pode salvar e vincular em uma única operação. A vinculação manual continua disponível.</p>
 <h3>Contatos de WhatsApp <span id="crmManualCount"></span></h3>
 <div id="crmManualEdit" class="hidden" style="margin:14px 0;padding:18px;border:1px solid #9bd4ca;border-radius:12px;background:#f5fbf9"></div>
 <div class="crm-contact-tools"><label>Buscar em todos os contatos do WhatsApp<input id="crmAllContactSearch" type="search" placeholder="Nome, e-mail, telefone, origem ou artigo…" autocomplete="off"></label><label>Linhas por página<select id="crmManualPageSize"><option value="10" selected>10</option><option value="30">30</option><option value="60">60</option><option value="90">90</option><option value="120">120</option><option value="150">150</option></select></label></div><p id="crmAllSearchInfo" class="hint"></p><div id="crmManualTable" style="overflow-x:auto"></div><div id="crmManualPager" class="crm-pager"></div></section>
@@ -1818,6 +1820,7 @@ function crmOpenManualEdit(id){
 async function crmManualSave(e){
  e.preventDefault();
  const feedback=$("crmManualFeedback"),button=$("crmManualSave");
+ if(button.disabled)return;
  const email=$("crmManualEmail").value.trim().toLowerCase();
  let phone=$("crmManualPhone").value.trim().replace(/[^+0-9]/g,"");
  if(phone.startsWith("00"))phone="+"+phone.slice(2);
@@ -1834,24 +1837,32 @@ async function crmManualSave(e){
  if((journal&&!/^[1-9][0-9]{0,8}$/.test(submission))||(!journal&&submission)){
   feedback.textContent="Para indicar artigo, selecione a revista e informe um ID válido.";return;
  }
- button.disabled=true;feedback.textContent="Salvando…";
+ const confirmed=$("crmManualConfirmedOjs").checked;
+ if(confirmed&&(!requested||!journal||!submission)){feedback.textContent="Para ativar, registre a autorização do autor, a revista e o artigo.";return}
+ const session=editorialUserId;
+ button.disabled=true;feedback.textContent=confirmed?"Salvando e vinculando artigo…":"Salvando…";
  try{
   const result=await editorialCall("?crm=1",{
    action:"manual_contact",email,phone,requested_by_author:requested,
-   request_evidence_ref:evidence,journal:journal||null,submission_id:submission||null
+   request_evidence_ref:evidence,journal:journal||null,submission_id:submission||null,confirmed_ojs:confirmed
   });
-  const msg=requested?"Pedido do autor registrado. Vínculo e autoria ainda aguardam conferência no OJS.":
-      result.created?"Contato administrativo cadastrado.":"Contato existente, sem duplicação.";
+  if(!token||session!==editorialUserId)return;
+  const article=journal&&submission?journal+" #"+submission:"";
+  const reason=({prior_opt_out:"Há cancelamento anterior da autorização.",prior_rejection:"Há recusa anterior.",conflicting_author:"Há conflito de titularidade.",consent_not_found:"Confira a autorização."})[result.binding_reason]||"Confira a autorização e a autoria.";
+  const msg=result.article_linked?(result.shared_phone?"Contato salvo e artigo associado. Este WhatsApp já possui autorização para o artigo.":"Contato salvo e vinculado a "+article+". "+(result.queued?"Aviso registrado para aprovação.":"Vínculo ativo.")):
+   result.binding_reason?"Contato salvo; ativação pendente. "+reason:
+   result.article_saved?"Contato salvo com "+article+(requested?" · verificação pendente.":" · sem ativação de notificações."):
+   requested?"Contato e autorização registrados; artigo poderá ser vinculado depois.":result.created?"Contato cadastrado.":"Contato atualizado, sem duplicação.";
   $("crmManualContactForm").reset();
+  $("crmManualJournal").value=journal;$("crmManualSubmission").value=submission;
   feedback.textContent=msg;
-  if(!document.querySelector('[data-page="editorialwa"]:not(.hidden)'))return;
-  // The contact is already saved. Do not block the form on full CRM/Meta refresh.
-  Promise.resolve().then(()=>editorialWa()).then(()=>{
-   if($("crmManualFeedback"))$("crmManualFeedback").textContent=msg;
-  }).catch(()=>{
-   if($("crmManualFeedback"))$("crmManualFeedback").textContent=msg+" A atualização visual falhou; use Atualizar para consultar os dados.";
-  });
- }catch(err){feedback.textContent=err.message||"Não foi possível salvar o contato."}
+  editorialLinkRevision++;
+  if(editorialCache&&result.record){
+   const merge=(key,row)=>{if(!row?.id)return;const rows=editorialCache[key]||[];const previous=rows.find(x=>x.id===row.id)||{};editorialCache[key]=[{...previous,...row},...rows.filter(x=>x.id!==row.id)]};
+   merge("manual_contacts",result.record);merge("requests",result.request);
+   try{crmManualDisplay(editorialCache);renderEditorialContacts(editorialCache)}catch(_){feedback.textContent=msg+" Use Atualizar caso a lista ainda não mostre o registro."}
+  }else if(document.querySelector('[data-page="editorialwa"]:not(.hidden)'))void editorialWa().catch(()=>{});
+ }catch(err){feedback.textContent=({contact_save_unavailable:"Não foi possível concluir o cadastro. Os campos foram mantidos; tente novamente.",invalid_confirmation:"Confirme a autoria e autorização no formulário."})[err.message]||err.message||"Não foi possível salvar o contato."}
  finally{button.disabled=false}
 }
 function crmNextSetupSections(){
