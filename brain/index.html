@@ -4366,21 +4366,52 @@ function strategicPublicationRender(d){
  }
  detail.append(t,elem("p","Mostrando até 100 artigos. Autores, páginas, instituições e localização dependem de metadados OJS verificados e não são inferidos de títulos ou e-mails.","strategic-table-key"));
 }
+function strategicSectionMessage(ids,message,retry){
+ ids.forEach((id,i)=>{const root=$(id);if(!root)return;root.replaceChildren(elem("p",message,"hint"));
+  if(i===0&&retry){const btn=elem("button","Tentar novamente","btn small");btn.type="button";btn.onclick=retry;root.append(btn)}
+ });
+}
+function strategicSectionStatus(root,states){
+ const values=Object.values(states),ok=values.filter(x=>x==="ok").length,errors=values.filter(x=>x==="error").length;
+ $(root).textContent=ok+"/"+values.length+" blocos atualizados"+(errors?" · "+errors+" indisponível(is)":"")+(ok+errors<values.length?" · carregando…":"");
+}
 async function strategicBrainLoad(){
  const from=$("strategicFrom"),to=$("strategicTo");
  if(!from.value||!to.value){const now=new Date(),start=new Date(now);start.setDate(start.getDate()-89);from.value=strategicDate(start);to.value=strategicDate(now)}
- if(from.value>to.value||(Date.parse(to.value)-Date.parse(from.value))/86400000>366)return $("strategicStatus").textContent="Intervalo inválido ou superior a 366 dias.";
+ const f=from.value,t=to.value;
+ if(f>t||(Date.parse(t)-Date.parse(f))/86400000>366)return $("strategicStatus").textContent="Intervalo inválido ou superior a 366 dias.";
  const id=++STRATEGIC.sequence;
- void strategicNativeLoad(from.value,to.value,id);
- $("strategicStatus").textContent="Consultando fontes internas...";
- $("strategicAnalyze").disabled=true;
- try{
-  const [response,pubsResponse]=await Promise.all([mailDeskCall("strategic_brain",{from:from.value,to:to.value}),mailDeskCall("strategic_publications",{from:from.value,to:to.value})]);
-  if(id!==STRATEGIC.sequence)return;
-  const d=response.report||{},summary=d.summary||{};
-  strategicPublicationRender(pubsResponse.report||{});
-  STRATEGIC.report=d;STRATEGIC.from=from.value;STRATEGIC.to=to.value;
-  $("strategicStatus").textContent="Dados atualizados · "+from.value+" até "+to.value;
+ if(STRATEGIC.controller)STRATEGIC.controller.abort();
+ STRATEGIC.controller=new AbortController();
+ const signal=STRATEGIC.controller.signal,current=()=>id===STRATEGIC.sequence&&!signal.aborted;
+ STRATEGIC.report=null;STRATEGIC.from=null;STRATEGIC.to=null;
+ $("strategicAnalyze").disabled=true;$("strategicUfFilter").disabled=true;
+ const state={core:"loading",publications:"loading"};
+ const jobs=[
+  {key:"core",action:"strategic_brain",ids:["strategicMetrics","strategicLinkages","strategicStates","strategicDDDs","strategicStateTrend","strategicTimeline","strategicPubs","strategicDemographics","strategicInepStates","strategicAffiliations","strategicCampaigns","strategicDecisionTree","strategicCorrelation","strategicHeatmap","strategicTerritorialCorrelation","strategicInsights"],render:d=>{strategicBrainRender(d,f,t);$("strategicUfFilter").disabled=false}},
+  {key:"publications",action:"strategic_publications",ids:["strategicPublicationCoverage","strategicPublicationPeaks","strategicPublicationCalendar","strategicTopicComparison","strategicInstitutions","strategicAuthorsPages","strategicArticleTable"],render:strategicPublicationRender}
+ ];
+ async function run(job){
+  if(!current())return;
+  state[job.key]="loading";strategicSectionStatus("strategicStatus",state);strategicSectionMessage(job.ids,"Carregando indicadores…");
+  try{
+   const response=await mailDeskCall(job.action,{from:f,to:t},AbortSignal.any([signal,AbortSignal.timeout(30000)]));
+   if(!current())return;
+   if(!response.report||typeof response.report!=="object")throw Error("Resposta incompleta");
+   job.render(response.report);state[job.key]="ok";
+  }catch(error){
+   if(!current())return;
+   state[job.key]="error";
+   strategicSectionMessage(job.ids,"Temporariamente indisponível. Os outros blocos continuam funcionando.",()=>void run(job));
+   if(job.key==="core"){STRATEGIC.report=null;$("strategicAnalyze").disabled=true}
+  }finally{if(current())strategicSectionStatus("strategicStatus",state)}
+ }
+ jobs.forEach(job=>void run(job));
+ void strategicNativeLoad(f,t,id,signal);
+}
+function strategicBrainRender(d,from,to){
+ const summary=d.summary||{};
+ STRATEGIC.report=d;STRATEGIC.from=from;STRATEGIC.to=to;
   const link=d.linkages||{},linked=$("strategicLinkages");linked.replaceChildren();
   for(const [label,value,details] of [
    ["E-mail + telefone",link.manual_email_phone_pairs,"Pares informados a pedido do autor"],
@@ -4424,7 +4455,6 @@ async function strategicBrainLoad(){
   if(!(d.publication_snapshots||[]).length)pubs.append(elem("p","Nenhuma publicação no snapshot.","hint"));
   $("strategicAnalyze").disabled=false;
   $("strategicInsights").replaceChildren(elem("p","Indicadores carregados. Gere hipóteses e prioridades, sem assumir dados ausentes do MEC ou de campanhas.","hint"));
- }catch(err){if(id===STRATEGIC.sequence){$("strategicStatus").textContent="Erro ao consultar a inteligência: "+err.message;$("strategicAnalyze").disabled=true}}
 }
 
 const STRATEGIC_NATIVE_API="https://leytqsyfrmzhectatcqm.supabase.co/functions/v1/ujn-strategic-brain-v2";
@@ -4490,23 +4520,23 @@ function strategicCampaignPlansRender(data){
 
 
 const STRATEGIC_DECISION_STATES={PROPOSED:"Proposta",UNDER_REVIEW:"Em análise",APPROVED:"Aprovada",REJECTED:"Rejeitada",TESTING:"Em teste",COMPLETED:"Concluída"};
-function strategicDecisionRender(data){
+function strategicDecisionRender(data,section){
  const quality=data.decision_quality||{},anom=data.decision_anomalies||{},lags=data.decision_lags||{},
- cohorts=data.decision_cohorts||{},email=data.decision_email||{},hyp=data.decision_hypotheses||{},
- reg=data.decision_register||{};
+ cohorts=data.decision_cohorts||{},email=data.decision_email||{},hyp=data.decision_hypotheses||{},reg=data.decision_register||{};
  const summary=$("strategicDecisionSummary");if(!summary)return;
  summary.replaceChildren();
  for(const [name,val] of [
-  ["Fontes auditadas",(quality.sources||[]).length],
-  ["Alertas geográficos",(anom.geography_review||[]).length],
-  ["Correlação com defasagens",(lags.lags||[]).length],
-  ["Decisões registradas",reg.total||0]
+  ["Fontes auditadas",data.decision_quality?(quality.sources||[]).length:null],
+  ["Alertas geográficos",data.decision_anomalies?(anom.geography_review||[]).length:null],
+  ["Correlação com defasagens",data.decision_lags?(lags.lags||[]).length:null],
+  ["Decisões registradas",data.decision_register?(reg.total??0):null]
  ]){
-  const box=elem("div",undefined,"mini");box.append(elem("strong",strategicNativeNumber(val)),elem("span",name));summary.append(box);
+  const box=elem("div",undefined,"mini");box.append(elem("strong",val==null?"—":strategicNativeNumber(val)),elem("span",name));summary.append(box);
  }
- $("strategicDecisionStatus").textContent="Atualizado · "+new Date().toLocaleTimeString("pt-BR");
+ if(section==="decision_quality"){
  strategicNativeTable($("strategicDecisionQuality"),["Fonte","Registros","Cobertura","Situação"],
  (quality.sources||[]).map(x=>[x.source,Number(x.records||0),x.coverage_pct===null||x.coverage_pct===undefined?"N/D":Number(x.coverage_pct).toLocaleString("pt-BR")+"%",x.status]));
+ }else if(section==="decision_anomalies"){
  const flags=(anom.geography_review||[]).slice(0,12);
  const daily=(anom.daily_outliers||[]).slice(0,12);
  const alerts=$("strategicDecisionAnomalies");alerts.replaceChildren();
@@ -4519,6 +4549,7 @@ function strategicDecisionRender(data){
  strategicNativeTable(spikes,["Revista","Data","Sessões","Desvio z"],
  daily.map(x=>[x.journal_code,x.report_day,Number(x.sessions||0),x.z_score]));
  alerts.append(spikes);
+ }else if(section==="decision_lags"){
  const lagSelector=$("strategicDecisionJournal"),lagRows=lags.lags||[],jn=[...new Set(lagRows.map(x=>x.journal_code))].sort();
  const old=lagSelector.value;lagSelector.replaceChildren();
  for(const j of jn){const opt=elem("option",j);opt.value=j;lagSelector.append(opt)}
@@ -4528,8 +4559,10 @@ function strategicDecisionRender(data){
   strategicNativeTable($("strategicDecisionLags"),["Defasagem","Dias","Pearson","Condição"],chosen.map(x=>[Number(x.lag_days),Number(x.n),x.pearson==null?"N/D":Number(x.pearson).toFixed(3),x.status]));
  };
  lagSelector.onchange=drawLag;drawLag();
+ }else if(section==="decision_cohorts"){
  strategicNativeTable($("strategicDecisionCohorts"),["Revista","Primeira aparição","Instituições","Recorrentes"],
  (cohorts.cohorts||[]).slice(-30).map(x=>[x.journal_code,x.first_seen_month,Number(x.institutions||0),Number(x.recurring_institutions||0)]));
+ }else if(section==="decision_email"){
  const mail=email.metrics||{},links=email.linkage||{},readiness=email.monitoring_readiness||{};
  const diag=$("strategicDecisionEmail");diag.replaceChildren();
  for(const line of [
@@ -4541,6 +4574,7 @@ function strategicDecisionRender(data){
   "Taxa verificada de entrega: "+(readiness.smtp_deliverability_verified?"Disponível":"Indisponível"),
   "Não considerar os horários de recebimento como horário ótimo para campanhas."
  ])diag.append(elem("p",line,"hint"));
+ }else if(section==="decision_hypotheses"){
  const ideas=$("strategicDecisionHypotheses");ideas.replaceChildren();
  const editorial=(hyp.editorial_hypotheses||[]).slice(0,12);
  strategicNativeTable(ideas,["Revista","Tema","Hipótese","Evidência"],
@@ -4549,14 +4583,16 @@ function strategicDecisionRender(data){
  if(geography.length){
   ideas.append(elem("p","Explicações alternativas para tráfego geograficamente concentrado: público real, VPN/proxy ou infraestrutura automatizada. Ainda não há conclusão.","hint"));
  }
+ }else if(section==="decision_register"){
  strategicDecisionRegisterRender(reg);
+ }else if(section==="decision_audit"){
  const audit=data.decision_audit||{};
  strategicNativeTable($("strategicDecisionAudit"),["Decisão","Situação anterior","Nova situação","Data","Origem"],(audit.events||[]).slice(0,30).map(x=>[
  Number(x.decision_id),STRATEGIC_DECISION_STATES[x.old_status]||x.old_status||"Criação",
  STRATEGIC_DECISION_STATES[x.new_status]||x.new_status,
  x.changed_at?new Date(x.changed_at).toLocaleString("pt-BR"):"—",x.source
  ]));
-
+ }
 }
 function strategicDecisionRegisterRender(reg){
  const root=$("strategicDecisionRegister");if(!root)return;
@@ -4772,7 +4808,7 @@ function strategicGA4Render(data){
 }
 
 function strategicNativeRender(data){
- STRATEGIC.nativeReport=data;
+
  const native=data.native_signals||{},coverage=native.source_coverage||{},
        progress=data.ojs_history_progress||[],academic=data.audience_matrix||{},
        marketing=native.marketing_permissions||{};
@@ -4828,33 +4864,63 @@ function strategicNativeRender(data){
   "INEP por curso: "+(Number(data.campaign_research?.source_coverage?.inep_course_rows||0)>0?"registros importados":"ainda sem dados oficiais importados"),
   "Esta seção é informativa; não envia campanhas nem altera consentimentos."
  ])quality.append(elem("p",line));
- strategicGA4Render(data);
- strategicCrossRender(data);
- strategicArticleTrafficRender(data);
- strategicMatrixRender(data);
- strategicKnowledgeRender(data);
- strategicCampaignPlansRender(data);
- strategicDecisionRender(data);
- $("strategicNativeStatus").textContent="Atualizado · "+new Date().toLocaleTimeString("pt-BR");
 }
-async function strategicNativeLoad(from,to,sequence){
- const status=$("strategicNativeStatus");if(status)status.textContent="Consultando acervo OJS e IBGE...";
- try{
-  await brainEnsureAccess();
-  const res=await fetch(STRATEGIC_NATIVE_API,{method:"POST",cache:"no-store",
-   headers:{"content-type":"application/json","apikey":STRATEGIC_NATIVE_PUB,"authorization":"Bearer "+token},
-   body:JSON.stringify({action:"strategic_snapshot",from,to})});
-  const data=await res.json().catch(()=>({}));
-  if(!res.ok||data.ok!==true)throw Error(data.error||"Erro HTTP "+res.status);
-  if(sequence!==STRATEGIC.sequence)return;
-  strategicNativeRender(data);
- }catch(error){
-  if(sequence===STRATEGIC.sequence){
-   if(status)status.textContent="Fonte complementar indisponível";
-   const s=$("strategicNativeSummary");
-   if(s)s.replaceChildren(elem("p","Não foi possível consultar o catálogo ampliado: "+(error?.message||"erro não identificado")+". Os demais módulos do Brain UJN continuam disponíveis.","hint"));
-  }
+async function strategicNativeLoad(from,to,sequence,signal){
+ const groups=[
+ {key:"ga4",ids:["strategicGa4Summary","strategicGa4Cities","strategicGa4Pages","strategicGa4Channels","strategicGa4Daily"],selectors:["strategicGa4Journal"],render:strategicGA4Render},
+ {key:"catalog",ids:["strategicNativeSummary","strategicNativeOjs","strategicNativeTopics","strategicNativeCalendar","strategicNativeAreaResult","strategicNativeCrossref","strategicNativeQuality"],selectors:["strategicNativeArea"],render:strategicNativeRender},
+ {key:"decision_quality",ids:["strategicDecisionQuality"],selectors:[],render:strategicDecisionRender},
+ {key:"decision_anomalies",ids:["strategicDecisionAnomalies"],selectors:[],render:strategicDecisionRender},
+ {key:"article_traffic",ids:["strategicArticleTraffic"],selectors:[],render:strategicArticleTrafficRender},
+ {key:"decision_lags",ids:["strategicDecisionLags"],selectors:["strategicDecisionJournal"],render:strategicDecisionRender},
+ {key:"decision_cohorts",ids:["strategicDecisionCohorts"],selectors:[],render:strategicDecisionRender},
+ {key:"decision_email",ids:["strategicDecisionEmail"],selectors:[],render:strategicDecisionRender},
+ {key:"decision_hypotheses",ids:["strategicDecisionHypotheses"],selectors:[],render:strategicDecisionRender},
+ {key:"decision_register",ids:["strategicDecisionRegister"],selectors:[],render:strategicDecisionRender},
+ {key:"decision_audit",ids:["strategicDecisionAudit"],selectors:[],render:strategicDecisionRender},
+ {key:"knowledge",ids:["strategicKnowledgeSummary","strategicGraphNetwork","strategicRadarTrends","strategicOpportunityRegions","strategicOpportunityRules","strategicOpportunityCoverage"],selectors:["strategicOpportunityTheme"],render:strategicKnowledgeRender},
+ {key:"plans",ids:["strategicCampaignPlans"],selectors:[],render:strategicCampaignPlansRender},
+ {key:"matrix",ids:["strategicMatrixCells","strategicMatrixSources","strategicMatrixQuality"],selectors:["strategicMatrixJournal"],render:strategicMatrixRender},
+ {key:"cross",ids:["strategicCrossCorrelation","strategicCrossPages","strategicCrossEmail","strategicCrossQuality","strategicCrossModels","strategicCrossAdvice"],selectors:[],render:strategicCrossRender}
+ ];
+ const data={};STRATEGIC.nativeReport=data;
+ const states=Object.fromEntries(groups.map(g=>[g.key,"pending"]));
+ const current=()=>sequence===STRATEGIC.sequence&&!signal.aborted;
+ const status=()=>{
+  if(!current())return;
+  strategicSectionStatus("strategicNativeStatus",states);
+  strategicSectionStatus("strategicDecisionStatus",Object.fromEntries(Object.entries(states).filter(([k])=>k.startsWith("decision_"))));
+ };
+ $("strategicDecisionSummary").replaceChildren(elem("p","Carregando indicadores de decisão…","hint"));
+ $("strategicGa4Status").textContent="Consultando Google Analytics…";
+ $("strategicScrapeStatus").textContent="Consultando metadados…";
+ groups.forEach(g=>{strategicSectionMessage(g.ids,"Aguardando consulta…");g.selectors.forEach(id=>{const s=$(id);if(s){s.disabled=true;s.onchange=null}})});
+ status();
+ const pending=[...groups];let active=0;
+ function enqueue(g){if(!current()||states[g.key]!=="error")return;states[g.key]="pending";strategicSectionMessage(g.ids,"Aguardando consulta…");pending.push(g);status();pump()}
+ async function run(g){
+  if(!current())return;states[g.key]="loading";strategicSectionMessage(g.ids,"Carregando indicadores…");status();
+  try{
+   await brainEnsureAccess();
+   if(!current())return;
+   const res=await fetch(STRATEGIC_NATIVE_API,{method:"POST",cache:"no-store",signal:AbortSignal.any([signal,AbortSignal.timeout(30000)]),
+    headers:{"content-type":"application/json","apikey":STRATEGIC_NATIVE_PUB,"authorization":"Bearer "+token},
+    body:JSON.stringify({action:"strategic_section",section:g.key,from,to})});
+   const part=await res.json().catch(()=>({}));
+   if(!res.ok||part.ok!==true||part.section!==g.key)throw Error(part.error||"Resposta incompleta");
+   if(!current())return;
+   Object.assign(data,part);g.render(data,g.key);g.selectors.forEach(id=>{const s=$(id);if(s)s.disabled=false});
+   states[g.key]="ok";
+  }catch(error){
+   if(!current())return;
+   states[g.key]="error";
+   strategicSectionMessage(g.ids,"Temporariamente indisponível. Os demais indicadores seguem funcionando.",()=>enqueue(g));
+   if(g.key==="ga4")$("strategicGa4Status").textContent="Google Analytics indisponível nesta consulta";
+   if(g.key==="knowledge")$("strategicScrapeStatus").textContent="Metadados indisponíveis nesta consulta";
+  }finally{if(current())status()}
  }
+ function pump(){while(current()&&active<2&&pending.length){const g=pending.shift();active++;void run(g).finally(()=>{active--;pump()})}}
+ pump();
 }
 
 async function strategicBrainAnalyze(){
@@ -4986,9 +5052,9 @@ setInterval(()=>{if(token&&!document.hidden&&(role?.superuser||(role?.allowed||[
    SUPERADMIN do Academy e o operador UJN correspondente no servidor. */
 const MAILDESK_API="https://leytqsyfrmzhectatcqm.supabase.co/functions/v1/ujn-email-desk-v1";
 const MAILDESK={threads:[],selected:null,preparedOnly:false,noticesOnly:false,activeDraft:null,mailbox:null,emergencyAvailable:false,request:null,loading:false,search:"",unreadOnly:false,draftDirty:false,lastDraft:null,replyTarget:null,canManualRecipient:false,selectedIds:new Set(),contacts:[],currentThreadData:null,activeTab:"mailbox"};
-async function mailDeskCall(action,data={}){
+async function mailDeskCall(action,data={},signal){
  await brainEnsureAccess();
- const r=await fetch(MAILDESK_API,{method:"POST",cache:"no-store",
+ const r=await fetch(MAILDESK_API,{method:"POST",cache:"no-store",signal,
   headers:{"content-type":"application/json","authorization":"Bearer "+token},
   body:JSON.stringify({action,...data})});
  const v=await r.json().catch(()=>({}));
