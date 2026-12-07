@@ -838,7 +838,7 @@ body > .maildesk-jump-nav .btn:hover{background:#dff4f1;border-color:#66b9b0}
       <div class="crm-next-pane crm-next-list">
         <div class="crm-next-panehead"><div><strong>Contatos</strong><span id="crmNextCount">—</span></div></div>
         <div class="crm-next-controls"><input id="crmNextSearch" placeholder="Buscar contato, WhatsApp, artigo ou protocolo…" aria-label="Buscar contatos">
-        <select id="crmNextStatus" aria-label="Filtrar por situação"><option value="">Todos os contatos</option><option value="active">Ativos</option><option value="pending">Aguardando vínculo</option><option value="reply">Com respostas</option><option value="issue">Com falha</option></select></div>
+        <select id="crmNextStatus" aria-label="Filtrar por situação"><option value="">Todos os contatos</option><option value="active">Ativos</option><option value="pending">Aguardando vínculo</option><option value="notices">Com notificações</option><option value="reply">Com respostas</option><option value="issue">Com falha</option></select></div>
         <div id="crmNextSourcesStatus" class="hint" role="status" hidden></div>
         <div id="crmNextContacts" class="crm-next-scroll"></div>
       </div>
@@ -2038,12 +2038,19 @@ function crmNextContacts(d){
  }
  const chatServices=new Map((d.chats||[]).map(x=>[x.id,x.service_id]));
  const chatPhones=new Map((d.chats||[]).map(x=>[x.id,crmNextPhone(x.phone)]));
+ const noticeKeys=new Set((d.notices||[]).map(n=>JSON.stringify([n.service,crmNextPhone(n.phone),n.body,Date.parse(n.recorded_at)])));
+ const noticeProviderIds=new Set((d.notices||[]).filter(n=>n.provider_id).map(n=>JSON.stringify([n.service,crmNextPhone(n.phone),n.provider_id])));
  for(const x of d.chats||[]){const o=join(x.phone);if(o)o.chats.push(x)}
  for(const x of d.central_messages||[]){
-  if(d.notices&&(x.source==="PlagIA"||((x.source==="Editora"||x.source==="Editora · Cotação")&&d.notices.some(n=>n.provider_id&&n.provider_id===x.provider_id)))&&x.sender!=="CUSTOMER")continue;
-  const o=join(chatPhones.get(x.conversation_id));if(!o)continue;o.central_messages=o.central_messages||[];o.central_messages.push({...x,service_id:chatServices.get(x.conversation_id)});
+  const phone=chatPhones.get(x.conversation_id),service=chatServices.get(x.conversation_id);
+  const noticeService=x.source==="PlagIA"?"plagia":x.source==="Editora"||x.source==="Editora · Cotação"?"editora":x.source==="Academy"?"academy":null;
+  if(noticeService&&x.sender!=="CUSTOMER"&&((x.provider_id&&noticeProviderIds.has(JSON.stringify([noticeService,phone,x.provider_id])))||noticeKeys.has(JSON.stringify([noticeService,phone,x.body,Date.parse(x.created_at)]))))continue;
+  const o=join(phone);if(!o)continue;o.central_messages=o.central_messages||[];o.central_messages.push({...x,service_id:noticeService||service});
  }
- for(const n of d.notices||[]){const o=join(n.phone);if(!o)continue;(o.noticeServices??=new Set()).add(n.service);(o.central_messages??=[]).push({sender:"BOT",service_id:n.service,source:noticeLabel(n),read_at:n.status==="Lida"?n.status_at:null,delivered_at:n.status==="Entregue"?n.status_at:null,created_at:n.recorded_at,body:noticeText(n),delivery_state:n.status+" · "+stamp(n.status_at)});}
+ for(const n of d.notices||[]){const o=join(n.phone);if(!o)continue;(o.noticeServices??=new Set()).add(n.service);
+  const state=String(n.status||"").toUpperCase(),read=["LIDA","READ"].includes(state),delivered=["ENTREGUE","DELIVERED"].includes(state);
+  (o.central_messages??=[]).push({sender:"BOT",service_id:n.service,source:noticeLabel(n),provider_id:n.provider_id||null,is_service_notice:true,read_at:read?n.status_at:null,delivered_at:delivered?n.status_at:null,created_at:n.recorded_at,body:noticeText(n),delivery_state:n.status+" · "+stamp(n.status_at)});
+ }
  for(const x of d.crm||[]){const o=join(x.phone);if(o)o.crm.push(x)}
  const byRecipient=new Map((d.recipients||[]).map(x=>[x.id,crmNextPhone(x.phone_e164)]));
  for(const x of d.deliveries||[]){const key=byRecipient.get(x.recipient_id);if(key){const o=map.get(key);if(o)o.messages.push(x)}}
@@ -2098,11 +2105,12 @@ function crmNextRender(d){
  crmNextDrawThread(d,contacts.find(x=>x.phone===crmNextSelectedPhone)||null);
  crmNextDrawAudit(d);
 }
+function crmNextNoticeCount(contact,scope){return (scope&&scope!=="revistas"?0:(contact.messages||[]).filter(m=>centralInPeriod(m.created_at)).length)+(contact.central_messages||[]).filter(m=>(!scope||m.service_id===scope)&&m.sender!=="CUSTOMER"&&m.sender!=="NOTE"&&(m.is_service_notice||["PlagIA","Editora","Editora · Cotação","Academy"].includes(m.source))&&centralInPeriod(m.created_at)).length}
 function crmNextDrawContacts(contacts){
  const root=$("crmNextContacts"),q=crmNormalize($("crmNextSearch").value.trim()),filter=$("crmNextStatus").value;
  const source=$("crmNextSource").value;
  const list=contacts.filter(x=>centralInPeriod(x.latest)&&(!source||x.services.includes(source))&&(!q||x.searchIndex.includes(q)||crmNormalizePhone(q).length>=4&&x.phone.includes(crmNormalizePhone(q)))&&
- (!filter||filter==="active"&&x.active||filter==="pending"&&!x.active&&!x.chats.length||filter==="reply"&&(x.inbound.length>0||x.central_messages?.some(m=>m.sender==="CUSTOMER"))||filter==="issue"&&x.error));
+ (!filter||filter==="active"&&x.active||filter==="pending"&&!x.active&&!x.chats.length||filter==="notices"&&crmNextNoticeCount(x,source)>0||filter==="reply"&&(x.inbound.length>0||x.central_messages?.some(m=>m.sender==="CUSTOMER"))||filter==="issue"&&x.error));
  $("crmNextCount").textContent=list.length+" registros";
  const fragment=document.createDocumentFragment();
  if(!list.length)fragment.append(crmNextNode("div","Nenhum contato corresponde à pesquisa.","crm-next-empty"));
@@ -2119,6 +2127,7 @@ function crmNextDrawContacts(contacts){
   const waiting=x.chats.some(chat=>chat.state==="WAITING");
   const label=x.error?"Falha":waiting?"Aguardando equipe":x.chats.length?"Conversa registrada":x.active?"Acompanhamento ativo":x.ecosystem.length?"Cadastro recebido":"Aguardando vínculo";
   bottom.append(crmNextNode("span",label,"crm-next-tag "+(x.error?"bad":waiting?"warn":x.active?"good":"blue")));
+  const count=crmNextNoticeCount(x,source);if(count)bottom.append(crmNextNode("span",count+" aviso(s)","crm-next-tag good"));
   bottom.append(crmNextNode("span",x.latest?crmNextDate(x.latest):"","latest"));
   info.append(bottom);btn.append(avatar,info);fragment.append(btn);
  }
@@ -2199,7 +2208,7 @@ function crmNextDrawThread(d,contact){
   }
   root.append(bubble);
  }
- if(!records.length)root.append(crmNextNode("div","Nenhuma notificação ou resposta registrada para este número.","crm-next-empty"));
+ if(!records.length)root.append(crmNextNode("div","Nenhuma notificação ou resposta registrada para este número no sistema e período selecionados. Use o filtro Com notificações para localizar destinatários com histórico.","crm-next-empty"));
  root.scrollTop=root.scrollHeight;
  crmNextDrawProfile(d,contact);
 }
@@ -2484,8 +2493,17 @@ function renderEditorialContacts(d){
  makeEditorialTable($("editorialContacts"),["E-mail do autor","WhatsApp","Revista / Manuscrito","Aceite","Estado","Ação"],contacts);
  crmRenderPager($("editorialPager"),filtered,crmActivationPage,pageSize,n=>{crmActivationPage=n;renderEditorialContacts(d)});
 }
+function crmNextOpenNoticeHistory(d,n){
+ const phone=crmNextPhone(n.phone);if(!phone)return;
+ $("crmNextSource").value=n.service||"";$("crmNextStatus").value="";$("crmNextSearch").value=phone;
+ crmNextSelectedPhone=phone;crmNextSwitchTab("inbox");crmNextRender(d);
+}
 function renderEditorial(d){
- const ledger=$("serviceNoticeLedger");makeEditorialTable(ledger,["Data","Serviço","WhatsApp","Mensagem / referência","Situação","Data da situação"],centralRows(d).map(n=>[stamp(n.recorded_at),noticeLabel(n),n.phone||"Sem vínculo",noticeText(n),n.status,n.status_at?stamp(n.status_at):"—"]));if(!d.notices)ledger.prepend(elem("p","Avisos de serviço temporariamente indisponíveis.","hint"));
+ const ledger=$("serviceNoticeLedger");makeEditorialTable(ledger,["Data","Serviço","WhatsApp","Mensagem / referência","Situação","Data da situação","Ação"],centralRows(d).map(n=>{
+  const phone=crmNextPhone(n.phone);const action=phone?elem("button","Ver histórico","btn small"):"Sem vínculo";
+  if(phone){action.type="button";action.onclick=()=>crmNextOpenNoticeHistory(d,n)}
+  return [stamp(n.recorded_at),noticeLabel(n),n.phone||"Sem vínculo",noticeText(n),n.status,n.status_at?stamp(n.status_at):"—",action];
+ }));if(!d.notices)ledger.prepend(elem("p","Avisos de serviço temporariamente indisponíveis.","hint"));
  const req=d.requests||[],recipient=d.recipients||[],events=new Map((d.events||[]).map(v=>[v.id,v])),recipients=new Map(recipient.map(v=>[v.id,v]));
  crmRender(d);
  renderEditorialContacts(d);
