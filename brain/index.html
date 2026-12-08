@@ -563,6 +563,8 @@ body > .maildesk-jump-nav .btn:hover{background:#dff4f1;border-color:#66b9b0}
 .crm-pager{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin:12px 0 4px}
 .crm-page-actions{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
 .crm-page-actions .btn{padding:7px 10px;font-size:12px}
+</style><style id="brain-multitab-style">
+.brain-nav-tabrow{display:grid;grid-template-columns:minmax(0,1fr) 25px;align-items:center;gap:2px}.brain-nav-tabrow>button{min-width:0}.brain-tab-link{display:inline-flex;justify-content:center;align-items:center;text-decoration:none;border-radius:6px;flex-shrink:0}.brain-nav-tabrow>.brain-tab-link{color:#a7c5d0;height:34px;width:25px;font-size:17px}.brain-nav-tabrow>.brain-tab-link:hover{background:#254452;color:white}.brain-inline-tab{display:inline-flex;align-items:center;justify-content:center;gap:5px;text-decoration:none}.brain-crm-tabrow{display:inline-flex;align-items:center;gap:2px}.brain-crm-tabrow>.brain-tab-link{color:#587784;width:25px;height:32px;font-size:15px}.brain-crm-tabrow>.brain-tab-link:hover{background:#e5eff1}.brain-tab-link[hidden],.brain-inline-tab[hidden]{display:none!important}
 </style></head><body><a class="skip" href="#maincontent">Pular para conteúdo</a><div id="overlay"></div><div class="shell">
 <aside class="sidebar" id="sidebar"><div class="brand"><svg width="38" height="38" viewBox="0 0 40 40" fill="none" aria-hidden="true"><path d="M10 30L20 10L32 28L10 30" stroke="#53bbbc" stroke-width="2.5"/><circle cx="10" cy="30" r="4" fill="#fff"/><circle cx="20" cy="10" r="4" fill="#fff"/><circle cx="32" cy="28" r="4" fill="#fff"/></svg>brain <small>UJN</small></div><div class="tagline">RELACIONAMENTO QUE CONECTA</div>
 <div class="navtitle">OPERAÇÃO</div><nav class="nav"><button data-screen="overview">▦　Visão geral</button><button data-screen="inbox">▤　Atendimento Geral</button><button data-screen="emails">✉　E-mails · IA e envios</button><button data-screen="contacts">♙　Contatos e vínculos</button></nav>
@@ -1260,7 +1262,16 @@ async function brainEnterWorkspace(){
   const option=elem("option",service.name);option.value=service.id;
   $("inboxFilter").appendChild(option);
  }
- const deepLink=new URLSearchParams(location.search).get("screen");show(deepLink&&Object.prototype.hasOwnProperty.call(names,deepLink)?deepLink:"overview");say("");
+ const route=brainReadTabRoute(location.href);
+ show(route.screen);
+ if(route.screen==="editorialwa"){
+  if(route.service)openWhatsAppInbox(route.service);
+  if(route.view)crmNextSwitchTab(route.view);
+  if(route.focus==="contact"&&role?.superuser){
+   requestAnimationFrame(()=>{const field=$("crmManualEmail");field?.scrollIntoView({block:"center"});field?.focus({preventScroll:true})});
+  }
+ }
+ brainSetTabLinksVisible(true);say("");
 }
 async function login(ev){
  ev.preventDefault();
@@ -1320,6 +1331,7 @@ async function logout(){closeMailContact();$("crmManualContactForm").reset();$("
  if(priorAccessToken)fetch(BASE+"/auth/v1/logout",{method:"POST",cache:"no-store",
    credentials:"omit",headers:{"apikey":PUB,"authorization":"Bearer "+priorAccessToken}
  }).catch(()=>{});
+ brainSetTabLinksVisible(false);
  $("notifyShell").hidden=true;$("notifyPanel").classList.add("hidden");
  alertsCache=[];alertsSeen.clear();alertsInitialized=false;
  document.title="Brain UJN";editorialUserId=null;
@@ -6484,5 +6496,60 @@ window.addEventListener("appinstalled",()=>{$("brainInstallBtn").hidden=true;bra
 if("serviceWorker" in navigator&&location.protocol==="https:"){
  window.addEventListener("load",()=>{navigator.serviceWorker.register("./sw.js",{scope:"./"}).catch(()=>{})});
 }
+// Open with noopener: never clone sessionStorage or rotating refresh tokens.
+function brainReadTabRoute(href){
+ const query=new URL(href).searchParams,requested=query.get("screen");
+ const screen=requested&&Object.prototype.hasOwnProperty.call(names,requested)?requested:"overview";
+ const view=screen==="editorialwa"&&["inbox","report","records"].includes(query.get("view"))?query.get("view"):null;
+ const service=screen==="editorialwa"&&["revistas","academy","editora","plagia"].includes(query.get("service"))?query.get("service"):null;
+ const focus=screen==="editorialwa"&&view==="records"&&query.get("focus")==="contact"?"contact":null;
+ return {screen,view,service,focus};
+}
+function brainTabURL(screen,options={}){
+ const url=new URL(location.href);url.search="";url.hash="";
+ if(!Object.prototype.hasOwnProperty.call(names,screen))screen="overview";
+ url.searchParams.set("screen",screen);
+ if(screen==="editorialwa"){
+  if(["inbox","report","records"].includes(options.view))url.searchParams.set("view",options.view);
+  if(["revistas","academy","editora","plagia"].includes(options.service))url.searchParams.set("service",options.service);
+  if(options.view==="records"&&options.focus==="contact")url.searchParams.set("focus","contact");
+ }
+ return url.href;
+}
+function brainNewTabLink(screen,label,options={},inline=false){
+ const link=elem("a",inline?label:"↗",inline?"btn small brain-inline-tab":"brain-tab-link");
+ link.href=brainTabURL(screen,options);link.target="_blank";link.rel="noopener noreferrer";
+ link.title=label;link.setAttribute("aria-label",label);link.dataset.brainTabLink="1";link.hidden=!token;
+ return link;
+}
+function brainSetTabLinksVisible(visible){
+ document.querySelectorAll("[data-brain-tab-link]").forEach(link=>{link.hidden=!visible||(link.dataset.brainAdminTab==="1"&&!role?.superuser)});
+}
+function brainInstallTabLinks(){
+ for(const button of [...document.querySelectorAll(".nav button[data-screen]")]){
+  const screen=button.dataset.screen,row=elem("div",undefined,"brain-nav-tabrow");
+  const link=brainNewTabLink(screen,"Abrir "+(names[screen]||screen)+" em nova aba");
+  button.before(row);row.append(button,link);
+ }
+ for(const button of [...document.querySelectorAll(".crm-next-tabs button[data-crm-view]")]){
+  const view=button.dataset.crmView,row=elem("span",undefined,"brain-crm-tabrow");
+  const link=brainNewTabLink("editorialwa","Abrir "+button.textContent+" em nova aba",{view});
+  const update=()=>{link.href=brainTabURL("editorialwa",{view,service:$("crmNextSource").value})};
+  link.addEventListener("pointerdown",update);link.addEventListener("focus",update);link.addEventListener("click",update);link.addEventListener("contextmenu",update);
+  button.before(row);row.append(button,link);
+ }
+ for(const id of ["mailContactOpen","draftContactOpen"]){
+  const button=$(id);if(!button)continue;
+  const link=brainNewTabLink("editorialwa","Cadastrar em nova aba ↗",{view:"records",focus:"contact"},true);
+  link.dataset.brainAdminTab="1";button.after(link);
+ }
+ const toolbar=$("crmNextRefresh")?.parentElement;
+ if(toolbar){
+  const link=brainNewTabLink("editorialwa","Cadastro em nova aba ↗",{view:"records",focus:"contact"},true);
+  link.dataset.brainAdminTab="1";toolbar.append(link);
+ }
+ brainSetTabLinksVisible(!!token);
+}
+brainInstallTabLinks();
 brainRestoreSession();
 </script><script src="./email-article-card.js?v=20261123-bot1" defer></script></body></html>
