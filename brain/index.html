@@ -3076,10 +3076,36 @@ function mktOverview(root,d){
  const notice=mktEl("div","O número oficial e os modelos editoriais permanecem separados dos disparos promocionais. Marketing em modo seguro, sem envios.","mkt-notice warn");right.append(notice);
  layout.append(left,right);root.append(layout);
 }
+function mktMessageFields(form,templates,existing=null){
+ const area=mktEl("div",undefined,"wide");area.style.cssText="grid-column:1/-1;padding:14px;border:1px solid #c8dfda;border-radius:10px";
+ const selector=form.elements.namedItem("template_id");
+ const draw=()=>{
+  area.replaceChildren();const t=templates.find(x=>x.id===(selector?.value||existing?.template_id));if(!t){area.hidden=true;return}area.hidden=false;
+  const institutional=t.meta_template_name==="ujn_comunicacao_institucional";
+  const n=institutional?3:Number(t.meta_body_parameter_count);
+  area.append(mktEl("h3","Personalização da mensagem"));
+  if(!Number.isInteger(n)||n<0||n>5){area.append(mktEl("p","Modelo incompatível. Confira na Meta antes de utilizar.","mkt-notice warn"));return}
+  const inputs=[];
+  for(let i=0;i<n;i++){
+   const label=mktEl("label",institutional?["Título da comunicação","Conteúdo da mensagem","Link de divulgação"][i]:"Variável "+(i+1));
+   const el=mktEl(i===1?"textarea":"input");el.name="mkt_param_"+i;el.required=true;el.maxLength=1024;el.value=existing?.body_parameters?.[i]||"";if(institutional&&i===2){el.type="url";el.placeholder="https://publisherujn.com/"}label.append(el);area.append(label);inputs.push(el);
+  }
+  if(t.meta_url_button_index!=null){
+   const label=mktEl("label","Destino do botão Saiba mais");const el=mktEl("select");el.name="destination_key";el.required=true;
+   for(const [v,txt] of [["","Selecione o destino"],["rsv","Revista Saúde dos Vales"]]){const o=mktEl("option",txt);o.value=v;el.append(o)}el.value=existing?.destination_key||"";label.append(el);area.append(label);
+   area.append(mktEl("p","O backend atualmente permite apenas o destino RSV. Não utilize este botão para outra campanha até a rota correspondente ser homologada.","hint"));
+  }
+  if(t.meta_body_parameter_count<0)area.append(mktEl("p","Modelo aprovado, porém o formato do botão ainda é incompatível com o backend. O envio continua bloqueado até a correção e nova conferência.","mkt-notice warn"));
+  const preview=mktEl("div",undefined,"mkt-notice");preview.style.whiteSpace="pre-wrap";preview.style.overflowWrap="anywhere";
+  const render=()=>{const v=inputs.map((x,i)=>x.value||("["+ (i+1)+"]"));preview.textContent=institutional?("Prévia do corpo da mensagem\n\nSaudações Acadêmicas! A Editora UJN tem uma comunicação especial para você.\n\n"+v[0]+"\n\n"+v[1]+"\n\nSaiba mais: "+v[2]+"\n\nAgradecemos por acompanhar nossas atividades e iniciativas acadêmicas.\nAtenciosamente, Equipe Editorial — Editora UJN\nPara deixar de receber nossas comunicações promocionais, responda SAIR."):("Parâmetros do modelo: "+v.join(" | "))};
+  for(const x of inputs)x.addEventListener("input",render);area.append(preview);render();
+ };
+ const anchor=form.elements.namedItem("author_notes")?.parentElement||form.querySelector('button[type="submit"]');form.insertBefore(area,anchor);selector?.addEventListener("change",draw);draw();
+}
 function mktCampaigns(root,d){
  const layout=mktEl("div",undefined,"mkt-layout"),left=mktEl("div"),right=mktEl("div");
  left.append(mktPanel("Gestor de campanhas","Rascunhos, aprovação, orçamentos e disparo pela Meta em lotes controlados, exclusivamente para públicos autorizados."));
- const rows=d.campaigns.map(x=>[x.name,x.journal_code||"Todas",mktBadge(x.status,x.status==="DRAFT"?"warn":x.status==="ARCHIVED"?"bad":"blue"),mktMoney(x.budget_brl),mktDate(x.scheduled_for),(()=>{const a=mktEl("div");if(x.status==="DRAFT")a.append(mktBtn("Solicitar revisão","review_campaign",x.id));else if(x.status==="IN_REVIEW")a.append(mktBtn("Voltar ao rascunho","draft_campaign",x.id));
+ const rows=d.campaigns.map(x=>[x.name,x.journal_code||"Todas",mktBadge(x.status,x.status==="DRAFT"?"warn":x.status==="ARCHIVED"?"bad":"blue"),mktMoney(x.budget_brl),mktDate(x.scheduled_for),(()=>{const a=mktEl("div");if(x.status==="DRAFT"){a.append(mktBtn("Editar mensagem","edit_campaign_message",x.id));a.append(mktBtn("Solicitar revisão","review_campaign",x.id));a.append(mktBtn("Arquivar rascunho","archive_campaign",x.id));}else if(x.status==="IN_REVIEW")a.append(mktBtn("Voltar ao rascunho","draft_campaign",x.id));
  a.append(mktBtn("Pré-auditoria","preflight_campaign",x.id));if(x.status==="APPROVED"){a.append(mktBtn("Preparar fila","queue_campaign",x.id));a.append(mktBtn("Enviar lote (até 5)","send_campaign_batch",x.id));}if(x.status==="IN_REVIEW")a.append(mktBtn("Aprovar após conferência","approve_campaign",x.id));
  if(["DRAFT","IN_REVIEW"].includes(x.status))a.append(mktBtn("Planejar data","plan_campaign",x.id));return a})()]);
  left.append(mktTable(["Campanha","Revista","Status","Orçamento","Agendada","Ação"],rows));
@@ -3102,7 +3128,7 @@ function mktCampaigns(root,d){
  {name:"template_id",label:"Modelo Meta",type:"select",options:[["","Selecione um modelo"],...d.templates.map(x=>[x.id,x.label+" · "+x.approval_status])]},
  {name:"author_notes",label:"Briefing",type:"textarea",wide:true}
  ];
- right.append(mktCreateForm("Nova campanha","O rascunho poderá ser aprovado e enviado somente após consentimento, conferência Meta e limites financeiros.",fields,"create_campaign","Criar rascunho"));
+ const campaignForm=mktCreateForm("Nova campanha","O rascunho poderá ser aprovado e enviado somente após consentimento, conferência Meta e limites financeiros.",fields,"create_campaign","Criar rascunho");right.append(campaignForm);mktMessageFields(campaignForm.querySelector("form"),d.templates);
  right.append(mktCreateForm("Biblioteca de modelos","Cadastre a referência do modelo. A aprovação na Meta é independente.",[
  {name:"label",label:"Nome interno",required:true},{name:"meta_template_name",label:"Identificador Meta (ex.: ujn_chamada_cientifica)",required:true},
  {name:"sample_body",label:"Texto de prévia",type:"textarea",wide:true}
@@ -3954,6 +3980,7 @@ $("mktViewBody").addEventListener("change",e=>{
 $("mktViewBody").addEventListener("submit",e=>{
  const form=e.target.closest("form[data-mkt-form]");if(!form)return;e.preventDefault();
  const values=Object.fromEntries(new FormData(form).entries()),action=form.dataset.mktForm;
+ if(["create_campaign","update_campaign_message"].includes(action)){values.body_parameters=Object.keys(values).filter(k=>/^mkt_param_\d+$/.test(k)).sort((a,b)=>Number(a.slice(10))-Number(b.slice(10))).map(k=>{const v=String(values[k]).trim();delete values[k];return v});}
  if(action==="bulk_update_contacts"){mktSubmitBulkUpdate(form);return}
  if(action==="update_notice_permission"){mktChangeNoticePermissions("APPROVED",form);return}
  if(action==="bulk_apply_verified_marketing_consent"){mktCollectiveMarketingOptin(form);return}
@@ -4033,6 +4060,13 @@ $("mktViewBody").addEventListener("submit",e=>{
 $("mktViewBody").addEventListener("click",e=>{
  const b=e.target.closest("button[data-mkt-action]");if(!b)return;
  const action=b.dataset.mktAction,id=b.dataset.mktId;
+ if(action==="edit_campaign_message"){
+ const c=marketingData.campaigns.find(x=>x.id===id);if(!c||c.status!=="DRAFT")return;
+ const p=mktCreateForm("Editar mensagem — "+c.name,"Somente o conteúdo do rascunho será atualizado.",[{name:"id",label:"Identificação",required:true}],"update_campaign_message","Salvar mensagem");
+ const form=p.querySelector("form");const input=form.elements.namedItem("id");input.value=id;input.parentElement.hidden=true;input.type="hidden";mktMessageFields(form,marketingData.templates,c);
+ const old=document.getElementById("mktCampaignEdit");if(old)old.remove();p.id="mktCampaignEdit";$("mktViewBody").prepend(p);p.scrollIntoView({block:"start"});return;
+ }
+ if(action==="archive_campaign"){if(confirm("Arquivar este rascunho sem enviar mensagens?"))mktRun("change_campaign",{id,status:"ARCHIVED"});return;}
  if(action==="bulk_check_editorial"){mktCheckEditorialSelection();return}
  if(action==="notice_refresh"){mktLoadNoticeStatus();return}
  if(action==="notice_verify_editorial"){mktVerifiedEditorialNotices();return}
@@ -4097,7 +4131,7 @@ $("mktViewBody").addEventListener("click",e=>{
  }
  if(action==="sync_contacts"){if(confirm("Importar os contatos já cadastrados na Central UJN, nos registros OJS e nos cadastros editoriais manuais, SEM autorização comercial?"))mktRun("sync_central_contacts",{});return}
  if(action==="verify_meta_template"){
-  const waba=prompt("Digite o ID da conta WhatsApp Business (WABA) da Editora UJN. Não informe token ou senha.","");
+  const waba=prompt("Digite o ID da conta WhatsApp Business (WABA) da Editora UJN. Não informe token ou senha.",marketingData?.templates?.find(t=>t.id===id)?.meta_waba_id||"3651264028360457");
   if(!waba)return;
   if(!/^[0-9]{6,30}$/.test(waba))return say("O WABA ID deve conter apenas números.",true);
   mktRun("verify_meta_template",{id,waba_id:waba});return;
@@ -4131,7 +4165,7 @@ $("mktViewBody").addEventListener("click",e=>{
  if(action==="preflight_campaign"){
   mktCall("preflight_campaign",{id}).then(r=>{
    const labels={marketing_consent:"Público com consentimento comercial",audience_configured:"Público definido",
-   approved_marketing_template:"Modelo de categoria Marketing aprovado",campaign_reviewed:"Campanha aprovada",
+   approved_marketing_template:"Modelo Marketing aprovado, compatível e com variáveis preenchidas",campaign_reviewed:"Campanha aprovada",
    spending_budget:"Orçamento dentro do limite",dispatch_enabled:"Disparo homologado e habilitado"};
    alert("Pré-auditoria da campanha\n\nPúblico elegível: "+r.eligible+"\n"+
      Object.entries(r.gates).map(([k,v])=>(v?"✓ ":"✗ ")+labels[k]).join("\n")+
