@@ -3082,7 +3082,7 @@ function mktMessageFields(form,templates,existing=null){
  const draw=()=>{
   area.replaceChildren();const t=templates.find(x=>x.id===(selector?.value||existing?.template_id));if(!t){area.hidden=true;return}area.hidden=false;
   const institutional=t.meta_template_name==="ujn_comunicacao_institucional";
-  const n=institutional?3:Number(t.meta_body_parameter_count);
+  const n=institutional&&Number(t.meta_body_parameter_count)<0?3:Number(t.meta_body_parameter_count);
   area.append(mktEl("h3","Personalização da mensagem"));
   if(!Number.isInteger(n)||n<0||n>5){area.append(mktEl("p","Modelo incompatível. Confira na Meta antes de utilizar.","mkt-notice warn"));return}
   const inputs=[];
@@ -3092,10 +3092,10 @@ function mktMessageFields(form,templates,existing=null){
   }
   if(t.meta_url_button_index!=null){
    const label=mktEl("label","Destino do botão Saiba mais");const el=mktEl("select");el.name="destination_key";el.required=true;
-   for(const [v,txt] of [["","Selecione o destino"],["rsv","Revista Saúde dos Vales"]]){const o=mktEl("option",txt);o.value=v;el.append(o)}el.value=existing?.destination_key||"";label.append(el);area.append(label);
-   area.append(mktEl("p","O backend atualmente permite apenas o destino RSV. Não utilize este botão para outra campanha até a rota correspondente ser homologada.","hint"));
+   for(const [v,txt] of [["","Selecione o destino"],...(institutional&&t.meta_url_prefix==="https://ujn.ojsbr.com/"?[["institucional","Portal institucional UJN"]]:[]),["rsv","Revista Saúde dos Vales"]]){const o=mktEl("option",txt);o.value=v;el.append(o)}el.value=existing?.destination_key||"";label.append(el);area.append(label);
+   area.append(mktEl("p","O botão utiliza o endereço aprovado pela Meta. O link no corpo da mensagem é independente. O destino será validado antes do disparo.","hint"));
   }
-  if(t.meta_body_parameter_count<0)area.append(mktEl("p","Modelo aprovado, porém o formato do botão ainda é incompatível com o backend. O envio continua bloqueado até a correção e nova conferência.","mkt-notice warn"));
+  if(t.meta_body_parameter_count<0)area.append(mktEl("p","Clique em Conferir na Meta para atualizar os parâmetros do modelo após a nova versão do backend.","mkt-notice warn"));
   const preview=mktEl("div",undefined,"mkt-notice");preview.style.whiteSpace="pre-wrap";preview.style.overflowWrap="anywhere";
   const render=()=>{const v=inputs.map((x,i)=>x.value||("["+ (i+1)+"]"));preview.textContent=institutional?("Prévia do corpo da mensagem\n\nSaudações Acadêmicas! A Editora UJN tem uma comunicação especial para você.\n\n"+v[0]+"\n\n"+v[1]+"\n\nSaiba mais: "+v[2]+"\n\nAgradecemos por acompanhar nossas atividades e iniciativas acadêmicas.\nAtenciosamente, Equipe Editorial — Editora UJN\nPara deixar de receber nossas comunicações promocionais, responda SAIR."):("Parâmetros do modelo: "+v.join(" | "))};
   for(const x of inputs)x.addEventListener("input",render);area.append(preview);render();
