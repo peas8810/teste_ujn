@@ -2743,18 +2743,21 @@ async function editorialLink(id,button){
 }
 function stat(label,value){const c=elem("div",undefined,"card stat");c.append(elem("small",label),elem("strong",value));return c}
 async function overview(){const box=$("stats");box.replaceChildren();try{const d=await call({action:"operator_overview"});for(const [name,value] of [["Conversas",d.counts.conversations],["Aguardando",d.counts.waiting],["Atendimento humano",d.counts.human],["Atendimento automático",d.counts.bot]])box.append(stat(name,value));$("serviceStats").textContent=Object.entries(d.by_service||{}).map(([id,n])=>(serviceNames[id]||id)+": "+n).join("\n")||"Nenhum registro"}catch(e){say(e.message,true)}}
-let queueRevision=0,inboxListInFlight=null;
+let queueRevision=0,inboxListInFlight=null,inboxListSignature="",inboxNoticeCache=new Map(),inboxNoticeUser=null;
 async function inbox(){
  if(inboxListInFlight)return inboxListInFlight;
  const revision=++queueRevision,user=editorialUserId;
  inboxListInFlight=(async()=>{try{
  const d=await call({action:"list",operator:true}),rows=d.conversations||[];
- const resp=await fetch(BASE+"/rest/v1/rpc/ujn_care_queue_context",{method:"POST",headers:{apikey:PUB,authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({p_ids:rows.map(x=>x.id)})});
- const contexts=new Map((resp.ok?await resp.json():[]).map(x=>[x.conversation_id,x]));
+ if(revision!==queueRevision||!token||user!==editorialUserId)return false;
+ const prior=new Map(cases.map(x=>[x.id,x]));
+ const changedRows=rows.filter(x=>{const old=prior.get(x.id);return !old||old.updated_at!==x.updated_at||old.state!==x.state||old.service_id!==x.service_id||!old.last_at||Date.now()-(old._contextAt||0)>60000});
+ const resp=changedRows.length?await fetch(BASE+"/rest/v1/rpc/ujn_care_queue_context",{method:"POST",headers:{apikey:PUB,authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({p_ids:changedRows.map(x=>x.id)}),signal:AbortSignal.timeout(12000)}).catch(()=>null):null;
+ const contexts=new Map((resp?.ok?await resp.json():[]).map(x=>[x.conversation_id,x]));
  if(revision!==queueRevision||!token||user!==editorialUserId)return false;
  const previous=new Map(cases.map(x=>[x.id,x.last_at||x.updated_at]));
  const newActivity=rows.some(x=>!previous.has(x.id)||Date.parse(contexts.get(x.id)?.last_at||x.updated_at)>Date.parse(previous.get(x.id)));
- cases=rows.map(x=>({...x,...contexts.get(x.id)}));renderInbox(newActivity);return true;
+ cases=rows.map(x=>{const old=prior.get(x.id),ctx=contexts.get(x.id);return {...x,last_at:ctx?.last_at||old?.last_at||x.updated_at,last_sender:ctx?.last_sender??old?.last_sender,_contextAt:ctx?Date.now():old?._contextAt||0}});renderInbox(false);return !changedRows.length||!!resp?.ok;
  }catch(e){return false}})();
  try{return await inboxListInFlight}finally{inboxListInFlight=null}
 }
@@ -2765,18 +2768,20 @@ function formatContactPhone(v){
  if(d.startsWith("55")&&d.length===12)return "+55 ("+d.slice(2,4)+") "+d.slice(4,8)+"-"+d.slice(8);
  return "+"+d;
 }
-function renderInbox(resetScroll=false){const root=$("inboxList"),filter=$("inboxFilter").value,oldScroll=root.scrollTop;root.replaceChildren();const scoped=cases.filter(x=>!filter||x.service_id===filter),state=$("careState").value;
+function renderInbox(resetScroll=false){const root=$("inboxList"),filter=$("inboxFilter").value,oldScroll=root.scrollTop;const scoped=cases.filter(x=>!filter||x.service_id===filter),state=$("careState").value;
  const stateOf=x=>x.state==="HUMAN"&&x.last_sender==="AGENT"?"AWAITING_CUSTOMER":x.state;
  const rank={WAITING:0,HUMAN:1,AWAITING_CUSTOMER:2};
  const labels={WAITING:"Aguardando equipe",HUMAN:"Em atendimento",AWAITING_CUSTOMER:"Aguardando contato",BOT:"Automático",CLOSED:"Concluído"};
  $("careTotals").textContent=Object.keys(rank).map(k=>labels[k]+": "+scoped.filter(x=>stateOf(x)===k).length).join(" · ");
- const arr=scoped.filter(x=>!state||(state==="queue"?Object.hasOwn(rank,stateOf(x)):state===stateOf(x))).sort((a,b)=>(rank[stateOf(a)]??3)-(rank[stateOf(b)]??3)||Date.parse(b.last_at||b.updated_at)-Date.parse(a.last_at||a.updated_at));if(!arr.length)root.append(elem("p","Nenhuma conversa nesta seleção.","hint"));for(const x of arr){const btn=elem("button",undefined,"item"+(current?.id===x.id?" active":""));btn.append(elem("strong",formatContactPhone(x.phone)),elem("span",(serviceNames[x.service_id]||x.service_id)+" · "+(labels[stateOf(x)]||x.state)+" · "+stamp(x.updated_at)));btn.onclick=()=>detail(x.id);root.append(btn)}root.scrollTop=resetScroll===true?0:oldScroll}
+ const arr=scoped.filter(x=>!state||(state==="queue"?Object.hasOwn(rank,stateOf(x)):state===stateOf(x))).sort((a,b)=>(rank[stateOf(a)]??3)-(rank[stateOf(b)]??3)||Date.parse(b.last_at||b.updated_at)-Date.parse(a.last_at||a.updated_at));const signature=JSON.stringify([filter,state,current?.id,arr.map(x=>[x.id,x.phone,x.service_id,stateOf(x),x.last_at||x.updated_at])]);if(signature===inboxListSignature&&!resetScroll)return;inboxListSignature=signature;root.replaceChildren();if(!arr.length)root.append(elem("p","Nenhuma conversa nesta seleção.","hint"));for(const x of arr){const btn=elem("button",undefined,"item"+(current?.id===x.id?" active":""));btn.append(elem("strong",formatContactPhone(x.phone)),elem("span",(serviceNames[x.service_id]||x.service_id)+" · "+(labels[stateOf(x)]||x.state)+" · "+stamp(x.last_at||x.updated_at)));btn.onclick=()=>detail(x.id);root.append(btn)}root.scrollTop=resetScroll===true?0:oldScroll}
 let detailRevision=0,inboxDetailPending=false,inboxOperatePending=false;
 async function detail(id,{refresh=false}={}){if(refresh&&(inboxDetailPending||current?.id!==id))return false;
+ if(inboxNoticeUser!==editorialUserId){inboxNoticeCache.clear();inboxNoticeUser=editorialUserId;}
  const revision=++detailRevision,user=editorialUserId,same=current?.id===id;inboxDetailPending=true;$("editorialContactService").classList.add("hidden");try{
  const d=await call({action:"detail",id});if(revision!==detailRevision||!token||user!==editorialUserId)return false;
  const phone=crmNextPhone(d.conversation.phone||cases.find(c=>c.id===id)?.phone),service=d.conversation.service_id;
- const notices=phone&&["academy","plagia","editora"].includes(service)?await serviceNoticeFeed(phone,service).catch(()=>null):[];
+ const noticeKey=service+":"+phone,cached=inboxNoticeCache.get(noticeKey);
+ const notices=phone&&["academy","plagia","editora"].includes(service)?(cached&&Date.now()-cached.at<60000?cached.rows:await serviceNoticeFeed(phone,service).then(rows=>{if(user===editorialUserId){if(inboxNoticeCache.size>=100)inboxNoticeCache.delete(inboxNoticeCache.keys().next().value);inboxNoticeCache.set(noticeKey,{at:Date.now(),rows});}return rows}).catch(()=>cached?.rows||null)):[];
  if(revision!==detailRevision||!token||user!==editorialUserId)return false;
  current=d.conversation;renderInbox();
  $("conversationTitle").textContent=formatContactPhone(current.phone)+" · "+(serviceNames[current.service_id]||current.service_id);
@@ -6474,16 +6479,17 @@ let mailDeskStatusBusy=false;setInterval(async()=>{if(!token||!MAILDESK.request|
 $("strategicUfFilter").onchange=strategicRenderStateTrend;
 $("strategicRefreshDecisions").onclick=strategicDecisionTree;
 $("strategicEstimate").onclick=strategicFinanceEstimate;$("strategicRefresh").onclick=strategicBrainLoad;$("strategicApply").onclick=strategicBrainLoad;$("strategicAnalyze").onclick=strategicBrainAnalyze;
-$("loginForm").onsubmit=login;$("signout").onclick=logout;for(const b of document.querySelectorAll("[data-screen]"))b.onclick=()=>show(b.dataset.screen);for(const b of document.querySelectorAll("[data-mobile-screen]"))b.onclick=()=>{show(b.dataset.mobileScreen);window.scrollTo({top:0,behavior:"smooth"})};$("mobileMore").onclick=()=>{$("sidebar").classList.add("open");$("overlay").classList.add("show")};$("toggleNav").onclick=()=>{$("sidebar").classList.add("open");$("overlay").classList.add("show")};$("overlay").onclick=()=>{$("sidebar").classList.remove("open");$("overlay").classList.remove("show")};$("refreshOverview").onclick=overview;$("reloadInbox").onclick=inboxRefresh;$("inboxAISuggest").onclick=inboxSuggest;$("inboxAIAudit").onclick=inboxAIAudit;
-let inboxRefreshInFlight=null;
-async function inboxRefresh(){
+$("loginForm").onsubmit=login;$("signout").onclick=logout;for(const b of document.querySelectorAll("[data-screen]"))b.onclick=()=>show(b.dataset.screen);for(const b of document.querySelectorAll("[data-mobile-screen]"))b.onclick=()=>{show(b.dataset.mobileScreen);window.scrollTo({top:0,behavior:"smooth"})};$("mobileMore").onclick=()=>{$("sidebar").classList.add("open");$("overlay").classList.add("show")};$("toggleNav").onclick=()=>{$("sidebar").classList.add("open");$("overlay").classList.add("show")};$("overlay").onclick=()=>{$("sidebar").classList.remove("open");$("overlay").classList.remove("show")};$("refreshOverview").onclick=overview;$("reloadInbox").onclick=()=>inboxRefresh(true);$("inboxAISuggest").onclick=inboxSuggest;$("inboxAIAudit").onclick=inboxAIAudit;
+let inboxRefreshInFlight=null,inboxLastThreadCheck=0;
+async function inboxRefresh(force=false){
  if(!token||document.hidden||!document.querySelector('[data-page="inbox"]:not(.hidden)'))return;
  if(inboxRefreshInFlight)return inboxRefreshInFlight;
  const selected=current?.id||null,user=editorialUserId;
  inboxRefreshInFlight=(async()=>{
-  const queue=inbox();
-  const thread=selected&&!inboxDetailPending&&!inboxOperatePending&&$("editorialContactService").classList.contains("hidden")?detail(selected,{refresh:true}):Promise.resolve(null);
-  const [a,b]=await Promise.allSettled([queue,thread]);
+  const before=cases.find(x=>x.id===selected);const a=await Promise.resolve(inbox()).then(value=>({status:"fulfilled",value}),()=>({status:"rejected"}));
+  const after=cases.find(x=>x.id===selected);const changed=!before||!after||before.updated_at!==after.updated_at||before.last_at!==after.last_at||before.state!==after.state;
+  const shouldRefresh=force||changed||Date.now()-inboxLastThreadCheck>30000;
+  let b={status:"fulfilled",value:null};if(shouldRefresh&&selected&&current?.id===selected&&!inboxDetailPending&&!inboxOperatePending&&$("editorialContactService").classList.contains("hidden")){inboxLastThreadCheck=Date.now();b=await detail(selected,{refresh:true}).then(value=>({status:"fulfilled",value}),()=>({status:"rejected"}));}
   if(!token||editorialUserId!==user)return;
   const ok=a.status==="fulfilled"&&a.value===true;
   const threadOk=b.status==="fulfilled"&&b.value!==false;
@@ -6492,7 +6498,7 @@ async function inboxRefresh(){
  try{return await inboxRefreshInFlight}finally{inboxRefreshInFlight=null}
 }
 setInterval(()=>void inboxRefresh(),10000);
-document.addEventListener("visibilitychange",()=>{if(!document.hidden)void inboxRefresh()});$("careState").onchange=renderInbox;$("inboxFilter").onchange=renderInbox;$("sendReply").onclick=()=>{const t=$("replyText").value.trim();if(t)operate("reply",t)};$("saveNote").onclick=()=>{const t=$("replyText").value.trim();if(t)operate("note",t)};$("refreshContacts").onclick=contactLoad;$("contactQuery").oninput=renderContacts;$("academyRefresh").onclick=academy;$("notificationsRefresh").onclick=notifications;$("mktRefresh").onclick=marketing;$("aiRefresh").onclick=aiDash;$("aiHumanRefresh").onclick=aiHumanLoad;$("aiEmailSuggest").onclick=()=>{const v=$("aiEmailInput").value.trim();if(v.length<8)return say("Informe o texto do e-mail.",true);aiSuggest({channel:"email",message:v})};$("loadMenu").onclick=menuLoad;$("saveMenu").onclick=menuSave;
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)void inboxRefresh()});function inboxFilterChanged(){renderInbox(true);void inboxRefresh(true)}$("careState").onchange=inboxFilterChanged;$("inboxFilter").onchange=inboxFilterChanged;$("sendReply").onclick=()=>{const t=$("replyText").value.trim();if(t)operate("reply",t)};$("saveNote").onclick=()=>{const t=$("replyText").value.trim();if(t)operate("note",t)};$("refreshContacts").onclick=contactLoad;$("contactQuery").oninput=renderContacts;$("academyRefresh").onclick=academy;$("notificationsRefresh").onclick=notifications;$("mktRefresh").onclick=marketing;$("aiRefresh").onclick=aiDash;$("aiHumanRefresh").onclick=aiHumanLoad;$("aiEmailSuggest").onclick=()=>{const v=$("aiEmailInput").value.trim();if(v.length<8)return say("Informe o texto do e-mail.",true);aiSuggest({channel:"email",message:v})};$("loadMenu").onclick=menuLoad;$("saveMenu").onclick=menuSave;
 $("editorialRefresh").addEventListener("click",()=>editorialWa());
 $("editorialJournal").addEventListener("change",()=>{crmActivationPage=1;if(editorialCache)renderEditorial(editorialCache)});
 $("editorialSearch").addEventListener("input",()=>{crmActivationPage=1;if(editorialCache)renderEditorial(editorialCache)});
