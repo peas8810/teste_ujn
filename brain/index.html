@@ -840,7 +840,8 @@ body > .maildesk-jump-nav .btn:hover{background:#dff4f1;border-color:#66b9b0}
       <div class="crm-next-pane crm-next-list">
         <div class="crm-next-panehead"><div><strong>Contatos</strong><span id="crmNextCount">—</span></div></div>
         <div class="crm-next-controls"><input id="crmNextSearch" placeholder="Buscar contato, WhatsApp, artigo ou protocolo…" aria-label="Buscar contatos">
-        <select id="crmNextStatus" aria-label="Filtrar por situação"><option value="">Todos os contatos</option><option value="active">Ativos</option><option value="pending">Aguardando vínculo</option><option value="notices">Com notificações</option><option value="reply">Com respostas</option><option value="issue">Com falha</option></select></div>
+        <select id="crmNextStatus" aria-label="Filtrar por situação"><option value="">Todos os contatos</option><option value="active">Ativos</option><option value="pending">Aguardando vínculo</option><option value="notices">Com notificações</option><option value="reply">Com respostas</option><option value="issue">Com falha</option></select>
+        <input id="crmNextArticleId" type="search" inputmode="numeric" placeholder="ID do artigo (ex. 8682)" aria-label="Filtrar por ID do artigo" autocomplete="off"></div>
         <div id="crmNextSourcesStatus" class="hint" role="status" hidden></div>
         <div id="crmNextContacts" class="crm-next-scroll"></div>
       </div>
@@ -901,7 +902,7 @@ body > .maildesk-jump-nav .btn:hover{background:#dff4f1;border-color:#66b9b0}
 <p class="crm-manual-warning">Com a autorização comprovada do autor e a conferência no OJS, o superadministrador pode salvar e vincular em uma única operação. A vinculação manual continua disponível.</p>
 <h3>Contatos de WhatsApp <span id="crmManualCount"></span></h3>
 <div id="crmManualEdit" class="hidden" style="margin:14px 0;padding:18px;border:1px solid #9bd4ca;border-radius:12px;background:#f5fbf9"></div>
-<div class="crm-contact-tools"><label>Buscar em todos os contatos do WhatsApp<input id="crmAllContactSearch" type="search" placeholder="Nome, e-mail, telefone, origem ou artigo…" autocomplete="off"></label><label>Linhas por página<select id="crmManualPageSize"><option value="10" selected>10</option><option value="30">30</option><option value="60">60</option><option value="90">90</option><option value="120">120</option><option value="150">150</option></select></label></div><p id="crmAllSearchInfo" class="hint"></p><div id="crmManualTable" style="overflow-x:auto"></div><div id="crmManualPager" class="crm-pager"></div></section>
+<div class="crm-contact-tools"><label>Buscar em todos os contatos do WhatsApp<input id="crmAllContactSearch" type="search" placeholder="Nome, e-mail, telefone, origem ou #ID do artigo…" autocomplete="off"></label><label>Linhas por página<select id="crmManualPageSize"><option value="10" selected>10</option><option value="30">30</option><option value="60">60</option><option value="90">90</option><option value="120">120</option><option value="150">150</option></select></label></div><p id="crmAllSearchInfo" class="hint"></p><div id="crmManualTable" style="overflow-x:auto"></div><div id="crmManualPager" class="crm-pager"></div></section>
 </div>
 </div>
 <div id="crmNextLegacyReports" class="hidden">
@@ -1593,6 +1594,7 @@ function crmRenderPager(root,rows,page,size,onPage){
  root.append(nav);
 }
 function crmContactMatch(row,query){
+ if(/^#\d+$/.test(query))return String(row.submission_id||row.submission_hint||"")===query.slice(1);
  if(!query)return true;
  const searchable=[row.email,row.phone_e164,row.phone,row.journal_hint,row.journal_code,row.submission_hint,row.submission_id,row.display_name,row.name,row.status,row.source_type,row.reference].join(" ");
  const q=crmNormalize(query);
@@ -2067,7 +2069,10 @@ function crmNextContacts(d){
  const byRecipient=new Map((d.recipients||[]).map(x=>[x.id,crmNextPhone(x.phone_e164)]));
  for(const x of d.deliveries||[]){const key=byRecipient.get(x.recipient_id);if(key){const o=map.get(key);if(o)o.messages.push(x)}}
  const manualByPhone=new Map();
- for(const x of d.manual_contacts||[]){const phone=crmNextPhone(x.phone_e164);if(phone&&!manualByPhone.has(phone))manualByPhone.set(phone,x)}
+ for(const x of d.manual_contacts||[]){const phone=crmNextPhone(x.phone_e164);if(!phone)continue;
+  if(!manualByPhone.has(phone))manualByPhone.set(phone,[]);
+  manualByPhone.get(phone).push(x);
+  if(x.submission_hint&&x.journal_hint)join(phone)}
  const centralByPhone=new Map();
  for(const x of d.central_contacts||[]){const phone=crmNextPhone(x.phone_e164||x.phone);if(phone&&!centralByPhone.has(phone))centralByPhone.set(phone,x)}
  const contacts=[...map.values()].map(o=>{
@@ -2076,15 +2081,15 @@ function crmNextContacts(d){
   o.latest=Math.max(o.latest,...o.ecosystem.map(x=>Date.parse(x.at)||0),...o.chats.map(x=>Date.parse(x.updated_at)||0));
   o.services=[...new Set([...(o.noticeServices||[]),
    ...o.ecosystem.map(x=>x.service),...o.chats.filter(x=>crmEcosystemNames[x.service_id]).map(x=>x.service_id),
-   ...(o.requests.length||o.recipients.length||o.chats.some(x=>x.service_id==="revistas")?["revistas"]:[])
+   ...(o.requests.length||o.recipients.length||manualByPhone.get(o.phone)?.some(r=>r.submission_hint&&r.journal_hint)||o.chats.some(x=>x.service_id==="revistas")?["revistas"]:[])
   ])];
   o.error=o.messages.some(x=>["FAILED","BLOCKED"].includes(x.state));
-  const manual=manualByPhone.get(o.phone),central=centralByPhone.get(o.phone);
+  const manual=manualByPhone.get(o.phone)?.[0],central=centralByPhone.get(o.phone);
   o.author=o.requests.find(x=>x.source==="ojs-submission")?.email||
     o.requests[0]?.email||manual?.email||central?.email||o.ecosystem.find(x=>x.email)?.email||"Contato registrado";
   o.displayName=central?.display_name||central?.name||manual?.display_name||manual?.name||o.ecosystem.find(x=>x.name)?.name||"";
   const articles=new Map();
-  for(const x of [...o.recipients,...o.requests,...(manual?[manual]:[])]){
+  for(const x of [...o.recipients,...o.requests,...(manualByPhone.get(o.phone)||[])]){
    const journal=x.journal_code||x.journal_hint,submission=x.submission_id||x.submission_hint;
    if(journal&&submission)articles.set(journal+":"+submission,{journal,id:String(submission)});
   }
@@ -2118,10 +2123,17 @@ function crmNextRender(d){
  crmNextDrawAudit(d);
 }
 function crmNextNoticeCount(contact,scope){return (scope&&scope!=="revistas"?0:(contact.messages||[]).filter(m=>centralInPeriod(m.created_at)).length)+(contact.central_messages||[]).filter(m=>(!scope||m.service_id===scope)&&m.sender!=="CUSTOMER"&&m.sender!=="NOTE"&&(m.is_service_notice||["PlagIA","Editora","Editora · Cotação","Academy"].includes(m.source))&&centralInPeriod(m.created_at)).length}
+function crmArticleFilter(){
+ const raw=$("crmNextArticleId").value.trim();
+ if(!raw)return "";
+ const match=raw.match(/^#?\s*([1-9]\d{0,8})$/);
+ return match?match[1]:null;
+}
 function crmNextDrawContacts(contacts){
  const root=$("crmNextContacts"),q=crmNormalize($("crmNextSearch").value.trim()),filter=$("crmNextStatus").value;
  const source=$("crmNextSource").value;
- const list=contacts.filter(x=>centralInPeriod(x.latest)&&(!source||x.services.includes(source))&&(!q||x.searchIndex.includes(q)||crmNormalizePhone(q).length>=4&&x.phone.includes(crmNormalizePhone(q)))&&
+ const articleId=crmArticleFilter();
+ const list=contacts.filter(x=>(articleId===""||x.linkedArticles.some(a=>a.id===articleId))&&centralInPeriod(x.latest)&&(!source||x.services.includes(source))&&(!q||x.searchIndex.includes(q)||crmNormalizePhone(q).length>=4&&x.phone.includes(crmNormalizePhone(q)))&&
  (!filter||filter==="active"&&x.active||filter==="pending"&&!x.active&&!x.chats.length||filter==="notices"&&crmNextNoticeCount(x,source)>0||filter==="reply"&&(x.inbound.length>0||x.central_messages?.some(m=>m.sender==="CUSTOMER"))||filter==="issue"&&x.error));
  $("crmNextCount").textContent=list.length+" registros";
  const fragment=document.createDocumentFragment();
@@ -2132,7 +2144,8 @@ function crmNextDrawContacts(contacts){
   const shown=x.displayName||x.author;
   const avatar=crmNextNode("div",(shown.includes("@")?shown[0]:shown.slice(0,2)).toUpperCase(),"crm-next-circle");
   const info=crmNextNode("div");
-  const detail=x.linkedArticles.length?x.linkedArticles.slice(0,2).map(a=>a.journal+" #"+a.id).join(" · "):
+  const articles=articleId?x.linkedArticles.filter(a=>a.id===articleId):x.linkedArticles;
+  const detail=articles.length?articles.slice(0,2).map(a=>a.journal+" #"+a.id).join(" · "):
     (x.services.map(key=>crmEcosystemNames[key]||"Revistas").join(" · ")||"Não vinculado");
   info.append(crmNextNode("div",shown,"name"),crmNextNode("div",(shown!==x.author&&x.author!=="Contato registrado"?x.author+" · ":"")+"+"+x.phone+" · "+detail,"sub"));
   const bottom=crmNextNode("div",null,"bottom");
@@ -2369,7 +2382,7 @@ function openWhatsAppInbox(service){
  $("crmNextHeading").textContent=title;
  $("crmNextDescription").textContent=description;
  $("crmNextSource").value=scope;
- $("crmNextSearch").value="";
+ $("crmNextArticleId").value="";$("crmNextSearch").value="";
  $("crmNextStatus").value="";
  crmNextSwitchTab("inbox");
  if(crmNextData)crmNextRender(crmNextData);
@@ -2507,7 +2520,7 @@ function renderEditorialContacts(d){
 }
 function crmNextOpenNoticeHistory(d,n){
  const phone=crmNextPhone(n.phone);if(!phone)return;
- $("crmNextSource").value=n.service||"";$("crmNextStatus").value="";$("crmNextSearch").value=phone;
+ $("crmNextSource").value=n.service||"";$("crmNextStatus").value="";$("crmNextArticleId").value="";$("crmNextSearch").value=phone;
  crmNextSelectedPhone=phone;crmNextSwitchTab("inbox");crmNextRender(d);
 }
 function renderEditorial(d){
@@ -2733,6 +2746,7 @@ async function editorialLink(id,button){
   const row=editorialCache?.requests?.find(r=>r.id===id);
   if(row){
    Object.assign(row,{journal_code:journal,submission_id:n});
+   crmNextIndexedData=null;
    if(!result.shared_phone)row.status="VERIFIED";
    renderEditorialContacts(editorialCache);
   }
@@ -2818,7 +2832,7 @@ async function detail(id,{refresh=false}={}){if(refresh&&(inboxDetailPending||cu
  box.scrollTop=!same||wasBottom?box.scrollHeight:oldScroll;
  }
  const dest=$("caseActions");dest.replaceChildren();
- const history=elem("button","Ver histórico completo","btn");history.onclick=()=>{const phone=crmNextPhone(d.conversation.phone||cases.find(c=>c.id===id)?.phone);show("editorialwa");$("centralPeriod").value="";crmNextSelectedPhone=phone;$("crmNextSearch").value=phone;if(crmNextData)crmNextRender(crmNextData)};dest.append(history);
+ const history=elem("button","Ver histórico completo","btn");history.onclick=()=>{const phone=crmNextPhone(d.conversation.phone||cases.find(c=>c.id===id)?.phone);show("editorialwa");$("centralPeriod").value="";crmNextSelectedPhone=phone;$("crmNextArticleId").value="";$("crmNextSearch").value=phone;if(crmNextData)crmNextRender(crmNextData)};dest.append(history);
  for(const [op,label] of [["claim","Assumir"],["resume","Devolver ao bot"],["close","Encerrar"],["transfer","Transferir"]]){
   const btn=elem("button",label,"btn small");btn.onclick=()=>operate(op);dest.append(btn)
  }
@@ -6541,7 +6555,7 @@ $("bookSubmissionSearch").addEventListener("submit",event=>{
  event.preventDefault();loadBookSubmissionContacts();
 });
 let crmNextSearchDelay=null;
-$("crmNextSearch").addEventListener("input",()=>{clearTimeout(crmNextSearchDelay);crmNextSearchDelay=setTimeout(()=>{
+for(const field of ["crmNextSearch","crmNextArticleId"])$(field).addEventListener("input",()=>{clearTimeout(crmNextSearchDelay);crmNextSearchDelay=setTimeout(()=>{
  if(crmNextData)crmNextDrawContacts(crmNextContacts(crmNextData));
 },150)});
 $("crmNextStatus").addEventListener("change",()=>{if(crmNextData)crmNextDrawContacts(crmNextContacts(crmNextData))});
